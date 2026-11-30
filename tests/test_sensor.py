@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -36,6 +38,14 @@ from custom_components.neakasa_litterbox.sensor.sand_percent import (
 )
 from custom_components.neakasa_litterbox.sensor.visits_today import (
     NeakasaVisitsTodaySensor,
+)
+
+EN_TRANSLATIONS = (
+    Path(__file__).parent.parent
+    / "custom_components"
+    / "neakasa_litterbox"
+    / "translations"
+    / "en.json"
 )
 
 
@@ -92,13 +102,23 @@ def test_operating_state_maps_to_option(sample_device, sample_status, sample_cat
     s = NeakasaOperatingStateSensor(_coord_with(snap), sample_device.iot_id)
     assert s.native_value == "cleaning"
     assert s.unique_id == f"{sample_device.iot_id}_operating_state"
-    assert set(s.options) == {
-        "idle",
-        "cleaning",
-        "restoring",
-        "leveling",
-        "cat_appears",
-    }
+
+
+@pytest.mark.parametrize(
+    "state", [state for state in OperatingState if state is not OperatingState.UNKNOWN]
+)
+def test_every_known_operating_state_is_a_translated_option(
+    sample_device, sample_status, sample_cat, state
+):
+    """A state a newer SDK adds must reach HA as a valid, translated option."""
+    status = dataclasses.replace(sample_status, operating_state=state)
+    snap = _make_snapshot(sample_device, status, sample_cat)
+    s = NeakasaOperatingStateSensor(_coord_with(snap), sample_device.iot_id)
+    assert s.native_value in s.options
+    translations = json.loads(EN_TRANSLATIONS.read_text(encoding="utf-8"))
+    assert (
+        s.native_value in translations["entity"]["sensor"]["operating_state"]["state"]
+    )
 
 
 def test_operating_state_unknown_becomes_none(sample_device, sample_status, sample_cat):

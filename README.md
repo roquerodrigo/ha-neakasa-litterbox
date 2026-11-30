@@ -101,7 +101,7 @@ integration.
 | Entity            | Type          | Shows                                                                           |
 |-------------------|---------------|---------------------------------------------------------------------------------|
 | Sand level        | Sensor        | Percentage                                                                      |
-| Status            | Sensor        | Idle, Cleaning, Restoring, Leveling or Cat appears                              |
+| Status            | Sensor        | Idle, Cleaning, Cleaning interrupted, Restoring, Leveling or Cat appears        |
 | Visits today      | Sensor        | Visits by any cat since midnight                                                |
 | Last visit        | Sensor        | When a cat last used the box                                                    |
 | Needs cleaning    | Binary sensor | On when the box asks for a cleaning, off again once a cleaning runs             |
