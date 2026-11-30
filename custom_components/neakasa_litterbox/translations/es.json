@@ -110,6 +110,7 @@
                 "state": {
                     "idle": "En reposo",
                     "cleaning": "Limpiando",
+                    "cleaning_interrupted": "Limpieza interrumpida",
                     "restoring": "Restaurando",
                     "leveling": "Nivelando",
                     "cat_appears": "Gato detectado"

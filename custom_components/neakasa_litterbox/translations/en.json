@@ -110,6 +110,7 @@
                 "state": {
                     "idle": "Idle",
                     "cleaning": "Cleaning",
+                    "cleaning_interrupted": "Cleaning interrupted",
                     "restoring": "Restoring",
                     "leveling": "Leveling",
                     "cat_appears": "Cat appears"

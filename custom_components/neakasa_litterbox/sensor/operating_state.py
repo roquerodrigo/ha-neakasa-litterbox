@@ -7,15 +7,11 @@ from neakasa_litterbox_sdk import OperatingState
 
 from ..entity import NeakasaDeviceEntity
 
-# Option strings exposed to HA — also the keys under the translation
-# ``state`` map. ``UNKNOWN`` is deliberately excluded: it maps to
-# ``None`` so HA renders the standard "unknown" state.
+# ``UNKNOWN`` maps to ``None`` so HA renders its standard "unknown" state.
 _STATE_OPTIONS: list[str] = [
-    OperatingState.IDLE.name.lower(),
-    OperatingState.CLEANING.name.lower(),
-    OperatingState.RESTORING.name.lower(),
-    OperatingState.LEVELING.name.lower(),
-    OperatingState.CAT_APPEARS.name.lower(),
+    state.name.lower()
+    for state in OperatingState
+    if state is not OperatingState.UNKNOWN
 ]
 
 
