@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.9.0](https://github.com/roquerodrigo/ha-neakasa-litterbox/compare/v1.8.4...v1.9.0) (2026-12-05)
+
+### New features
+
+- The Status sensor now shows "Cleaning interrupted" when a cleaning cycle stops before completing, instead of an unknown state, with Spanish and Brazilian Portuguese translations. ([#151](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/151))
+
+### Improvements
+
+- Updated neakasa-litterbox-sdk to 0.2.5, which reports failed requests with a readable error such as "request timed out" instead of an empty message. ([#151](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/151))
+
+### Bug fixes
+
+- The Status sensor options now follow every state the SDK knows, so a state added by a later SDK release no longer leaves the sensor with a value Home Assistant rejects. ([#151](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/151))
+
 ## [1.8.4](https://github.com/roquerodrigo/ha-neakasa-litterbox/compare/v1.8.3...v1.8.4) (2026-11-26)
 
 ### Bug fixes
