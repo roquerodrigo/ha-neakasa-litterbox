@@ -4,7 +4,7 @@ Guidance for Claude Code (claude.ai/code) agents working in this repository.
 
 ## Always read `CODE_STYLE.md` first
 
-Before creating, renaming or restructuring any file/class/function, **read [`CODE_STYLE.md`](./CODE_STYLE.md)**. It is the single source of truth for conventions: language, file organisation, naming, typing, properties vs `__init__`, imports, docstrings, comments, coordinator pattern, repairs/diagnostics layout, translations, lint workflow.
+Before creating, renaming or restructuring any file/class/function, **read [`CODE_STYLE.md`](./CODE_STYLE.md)**. It is the single source of truth for conventions: language, file organisation, naming, typing, properties vs `__init__`, imports, docstrings, comments, coordinator pattern, config/options/diagnostics layout, translations, lint workflow.
 
 For user-facing topics (features, entities, setup, options), see [`README.md`](./README.md); for the development setup, checks and pull request workflow, see [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 
@@ -45,7 +45,7 @@ This integration is a thin wrapper around the [`neakasa-litterbox-sdk`](https://
 1. `custom_components/neakasa_litterbox/manifest.json` — `requirements: ["neakasa-litterbox-sdk==<X.Y.Z>"]` (what HA installs at runtime).
 2. `pyproject.toml` — `neakasa-litterbox-sdk==<X.Y.Z>` in `[dependency-groups] dev` (what lint/mypy/pytest resolve against).
 
-Past bumps landed as a single `fix(deps)` commit touching both files plus `uv.lock` (e.g. `b8dc821`) — copy that pattern rather than editing only one. `tests/test_packaging.py` fails when the two pins drift.
+Past bumps landed as a single `fix(deps)` commit touching both files plus `uv.lock` (e.g. `b8dc821`) — copy that pattern rather than editing only one. `tests/test_packaging.py` fails when the two pins drift. Dependabot's `uv` updates bump only `pyproject.toml` and `uv.lock`; on its own pull requests `.github/workflows/manifest-requirements.yml` pushes a follow-up `deps(manifest)` commit that carries each exact (`==`) pin over to `manifest.json`, so a Dependabot bump needs no manual manifest edit. A hand bump still has to edit both files.
 
 The integration only imports from the SDK's public surface, so an SDK release is safe as long as it doesn't rename/remove these:
 
@@ -110,8 +110,8 @@ Each cat is a `ChildDeviceInfo` of its litter box, which is what the devices pag
 
 `api.py` exposes `NeakasaApiClient`, a thin async wrapper around the SDK's `NeakasaClient`. The `_translate_errors` context manager maps SDK exceptions to the integration's own hierarchy (`exceptions/`):
 
-- `NeakasaApiClientError` (base) ← `NeakasaError`, or `ApiError` for any code other than the one below
-- `NeakasaApiClientCommunicationError` ← `TransportError`
+- `NeakasaApiClientError` (base) ← `NeakasaError`, or `ApiError` for any code other than the two below
+- `NeakasaApiClientCommunicationError` ← `TransportError`, or `ApiError` with code `20056` (`gateway.hsf.invoke.timeout`: the gateway's own backend did not answer in time and the same call normally succeeds moments later, so it is retried like a network failure)
 - `NeakasaApiClientSessionExpiredError` ← `SessionExpiredError` (its own class, caught before the auth branch)
 - `NeakasaApiClientAuthenticationError` ← `InvalidCredentialsError`, `AuthenticationError`
 - `NeakasaApiClientDeviceBusyError` ← `ApiError` with code `29003` — the cloud rejects a property readback while the box is mid-cycle (cleaning/restoring/leveling); this is expected and transient, so the coordinator can keep-last on it instead of surfacing an error.
