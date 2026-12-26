@@ -1,5 +1,38 @@
 # Changelog
 
+## [2.0.0](https://github.com/roquerodrigo/ha-neakasa-litterbox/compare/v1.9.0...v2.0.0) (2026-12-26)
+
+This release requires Home Assistant 2026.12.3 or newer and improves the reliability of updates, sign-ins, activity events and cat devices.
+
+### Breaking changes
+
+- Home Assistant 2026.12.3 or newer is now required, so update it before installing this version. The existing setup is kept. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+
+### Improvements
+
+- A single failed update no longer makes entities unavailable, and the last known values are kept. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Sand calibration now accepts 1 to 100% in steps of 1, and no longer offers 0, which the litter box refuses. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Cat weight is now limited to 0.1 to 100 in both the entity and the set_cat_weight action. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Each field in the setup and options forms now has a description. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+
+### Bug fixes
+
+- An update now signs in at most once, and a failing setup waits longer between attempts, reducing the risk of an account lock. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- After the password is refused, the integration no longer tries to sign in again until new credentials are provided. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- The integration now recovers from a sign-in that failed because of a network problem, without needing a reload. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Live updates no longer stop until a reload after a connection error. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Frequent reports from the litter box no longer postpone regular updates, which delayed visits, cat weights and activity events. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- A regular update already in progress no longer replaces a newly reported value with an older one. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Reports from the litter box no longer make entities flip between available and unavailable during a cloud outage. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Failed commands now explain the error instead of showing "Unknown error". ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Cats briefly missing from cloud responses are no longer deleted; removal now requires more than 60 consecutive updates without them. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- A litter box that returns after its device was deleted now gets all its entities back without a reload. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Activity that happened while Home Assistant was off is now reported in full, not only the last record. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Automations that ignore recovery from unavailability no longer miss new activity events that arrive as the entity recovers. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Adding an already configured account no longer signs in first, which ended the active session, including in the mobile app. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Changing the options or credentials now reloads the integration once instead of twice. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+- Diagnostics no longer include the account email or device identifiers, and can now be downloaded when setup has failed. ([#158](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/158))
+
 ## [1.9.0](https://github.com/roquerodrigo/ha-neakasa-litterbox/compare/v1.8.4...v1.9.0) (2026-12-05)
 
 ### New features
