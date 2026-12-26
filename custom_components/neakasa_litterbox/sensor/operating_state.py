@@ -1,11 +1,9 @@
 """Operating-state sensor for a Neakasa litter box."""
 
-from __future__ import annotations
-
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from neakasa_litterbox_sdk import OperatingState
 
-from ..entity import NeakasaDeviceEntity
+from ..entities import NeakasaDeviceEntity
 
 # ``UNKNOWN`` maps to ``None`` so HA renders its standard "unknown" state.
 _STATE_OPTIONS: list[str] = [

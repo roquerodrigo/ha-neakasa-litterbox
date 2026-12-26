@@ -135,8 +135,8 @@ def properties(**changes) -> dict:
         "NetWorkStatus": {
             "WiFi_Name": "home",
             "WiFi_RSSI": -50,
-            "IP_Addr": "10.0.0.1",
-            "MAC_Addr": "aa:bb:cc:dd:ee:ff",
+            "IP_Addr": "192.0.2.10",
+            "MAC_Addr": "02:00:00:00:00:01",
         },
         "DeviceVer": {"FW_Version": "1.2.3", "HW_Version": "1.0"},
         "timestamp": 1_700_000_000,
@@ -192,6 +192,13 @@ class FakeCloud:
         self.asked[name] = asyncio.Event()
         self._gates[name] = asyncio.Event()
         return self._gates[name]
+
+    def add_litter_box(self, iot_id: str, device_name: str, cats: list[dict]) -> None:
+        """Pair another litter box with the account."""
+        self.devices = [*self.devices, device(iot_id, device_name)]
+        self.properties[iot_id] = properties()
+        self.cats[device_name] = cats
+        self.records[device_name] = []
 
     def resume(self, session: dict) -> None:
         """Accept a session issued before the test, as stored by the integration."""

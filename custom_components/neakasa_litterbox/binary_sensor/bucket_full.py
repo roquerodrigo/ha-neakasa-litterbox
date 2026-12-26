@@ -1,13 +1,11 @@
 """Bucket-full binary sensor for a Neakasa litter box."""
 
-from __future__ import annotations
-
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
 
-from ..entity import NeakasaDeviceEntity
+from ..entities import NeakasaDeviceEntity
 
 
 class NeakasaBucketFullBinarySensor(NeakasaDeviceEntity, BinarySensorEntity):

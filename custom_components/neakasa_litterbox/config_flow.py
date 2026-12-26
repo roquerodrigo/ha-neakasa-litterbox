@@ -1,60 +1,24 @@
 """Config flow for neakasa_litterbox."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, cast
 
-import probatio
 from homeassistant import config_entries
-from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
-from homeassistant.helpers import selector
 from homeassistant.util import slugify
 
-from .api import NeakasaApiClient
-from .const import CONF_REGION, DEFAULT_REGION, DOMAIN, LOGGER, REGIONS
-from .exceptions import (
+from .api import (
+    NeakasaApiClient,
     NeakasaApiClientAuthenticationError,
     NeakasaApiClientCommunicationError,
     NeakasaApiClientError,
 )
-from .options_flow import NeakasaOptionsFlow
+from .const import DEFAULT_REGION, DOMAIN, LOGGER
+from .flows import NeakasaOptionsFlow, build_credentials_schema
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from .data import NeakasaConfigData, NeakasaConfigEntry
-
-
-def _credentials_schema(
-    default_username: str | None = None,
-    default_region: str = DEFAULT_REGION,
-) -> probatio.Schema:
-    """Build the email/password/region schema, optionally pre-filled."""
-    return probatio.Schema(
-        {
-            probatio.Required(
-                CONF_USERNAME,
-                default=default_username
-                if default_username is not None
-                else probatio.UNDEFINED,
-            ): selector.TextSelector(
-                selector.TextSelectorConfig(type=selector.TextSelectorType.EMAIL),
-            ),
-            probatio.Required(CONF_PASSWORD): selector.TextSelector(
-                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD),
-            ),
-            probatio.Required(
-                CONF_REGION,
-                default=default_region,
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=list(REGIONS),
-                    translation_key=CONF_REGION,
-                ),
-            ),
-        },
-    )
+    from .models import NeakasaConfigData, NeakasaConfigEntry
 
 
 class NeakasaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
@@ -91,7 +55,7 @@ class NeakasaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="user",
-            data_schema=_credentials_schema(
+            data_schema=build_credentials_schema(
                 default_username=user_input["username"] if user_input else None,
                 default_region=(user_input["region"] if user_input else DEFAULT_REGION),
             ),
@@ -126,7 +90,7 @@ class NeakasaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=_credentials_schema(
+            data_schema=build_credentials_schema(
                 default_username=existing.get("username"),
                 default_region=existing.get("region", DEFAULT_REGION),
             ),
@@ -154,7 +118,7 @@ class NeakasaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=_credentials_schema(
+            data_schema=build_credentials_schema(
                 default_username=existing.get("username"),
                 default_region=existing.get("region", DEFAULT_REGION),
             ),

@@ -1,14 +1,12 @@
 """Photo of a cat, as set in the mobile app."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from homeassistant.components.image import ImageEntity
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
-from ..entity import NeakasaCatEntity
+from ..entities import NeakasaCatEntity
 
 if TYPE_CHECKING:
     from datetime import datetime

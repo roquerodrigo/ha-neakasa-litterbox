@@ -1,11 +1,9 @@
 """Child-lock switch for a Neakasa litter box."""
 
-from __future__ import annotations
-
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.helpers.entity import EntityCategory
 
-from ..entity import NeakasaDeviceEntity
+from ..entities import NeakasaDeviceEntity
 
 
 class NeakasaChildLockSwitch(NeakasaDeviceEntity, SwitchEntity):
@@ -32,7 +30,7 @@ class NeakasaChildLockSwitch(NeakasaDeviceEntity, SwitchEntity):
         if snap is None:
             return
         client = self.coordinator.config_entry.runtime_data.client
-        await client.async_set_child_lock(snap.device["device_name"], enabled=enabled)
+        await client.async_set_child_lock(snap.device.device_name, enabled=enabled)
         self.apply_optimistic_status({"child_lock": enabled})
 
     async def async_turn_on(self, **_kwargs: object) -> None:

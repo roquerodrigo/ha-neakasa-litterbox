@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import asyncio
 from contextlib import contextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -8,12 +6,12 @@ from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.neakasa_litterbox.const import DOMAIN
-from custom_components.neakasa_litterbox.exceptions import (
+from custom_components.neakasa_litterbox.api import (
     NeakasaApiClientAuthenticationError,
     NeakasaApiClientCommunicationError,
     NeakasaApiClientError,
 )
+from custom_components.neakasa_litterbox.const import DOMAIN
 
 USER_INPUT = {"username": "user@example.com", "password": "pass", "region": "us"}
 NEW_INPUT = {"username": "user@example.com", "password": "newpass", "region": "eu"}

@@ -1,7 +1,5 @@
 """Constants for neakasa_litterbox."""
 
-from __future__ import annotations
-
 from logging import Logger, getLogger
 
 LOGGER: Logger = getLogger(__package__)

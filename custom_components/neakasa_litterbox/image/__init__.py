@@ -1,50 +1,30 @@
-"""Image platform for Neakasa Litterbox."""
-
-from __future__ import annotations
+"""Image platform for neakasa_litterbox."""
 
 from typing import TYPE_CHECKING
 
-from homeassistant.core import callback
+from homeassistant.const import Platform
 
+from ..entities import NeakasaEntityAdder
 from .cat_photo import NeakasaCatPhotoImage
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-    from ..data import NeakasaConfigEntry, NeakasaPayload
+    from ..models import NeakasaConfigEntry
 
-
-__all__ = ["NeakasaCatPhotoImage"]
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,  # noqa: ARG001
+    hass: HomeAssistant,  # noqa: ARG001 -- part of the signature Home Assistant calls
     entry: NeakasaConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up one photo per cat, including cats discovered later."""
-    coordinator = entry.runtime_data.coordinator
-    known_cat_ids: dict[str, set[int]] = {}
-
-    @callback
-    def _async_check_new() -> None:
-        payload: NeakasaPayload | None = coordinator.data
-        if payload is None:
-            return
-        new: list[NeakasaCatPhotoImage] = []
-        for snap in payload.devices.values():
-            iot_id = snap.device["iot_id"]
-            known = known_cat_ids.setdefault(iot_id, set())
-            # A cat dropped from the list loses its device and entities, so
-            # it is forgotten here to get them back if it is listed again.
-            known.intersection_update(cat.id for cat in snap.cats)
-            for cat in snap.cats:
-                if cat.id not in known:
-                    known.add(cat.id)
-                    new.append(NeakasaCatPhotoImage(coordinator, iot_id, cat.id))
-        if new:
-            async_add_entities(new)
-
-    entry.async_on_unload(coordinator.async_add_listener(_async_check_new))
-    _async_check_new()
+    """Set up the photo of each cat, and of the ones to come."""
+    NeakasaEntityAdder(
+        entry,
+        Platform.IMAGE,
+        async_add_entities,
+        cat_entities=(NeakasaCatPhotoImage,),
+    ).async_start()
