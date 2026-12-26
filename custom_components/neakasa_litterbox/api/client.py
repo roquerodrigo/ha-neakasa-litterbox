@@ -286,8 +286,15 @@ class NeakasaApiClient:
             await self._client.set_child_lock(device_name, enabled)
 
     def watch_status(self) -> StatusStream:
-        """Return a new push stream, which the caller starts and stops."""
-        return self._client.watch_status()
+        """
+        Return a new push stream of the current session.
+
+        It does not reconnect by itself: ``run_forever`` raises on the first drop.
+        """
+        try:
+            return self._client.watch_status(reconnect=None)
+        except NeakasaError as exception:
+            raise _translated(exception) from exception
 
 
 def _failed_to_renew(exception: Exception) -> bool:

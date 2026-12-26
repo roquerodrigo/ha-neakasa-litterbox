@@ -8,6 +8,7 @@ from .litter_box import (
     NeakasaDeviceInfo,
     NeakasaDeviceSnapshot,
     NeakasaPayload,
+    StatusValue,
 )
 from .runtime_data import NeakasaConfigEntry, NeakasaData
 
@@ -25,4 +26,5 @@ __all__ = [
     "NeakasaDiagnosticsPayload",
     "NeakasaOptionsData",
     "NeakasaPayload",
+    "StatusValue",
 ]

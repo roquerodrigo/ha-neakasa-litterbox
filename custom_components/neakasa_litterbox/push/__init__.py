@@ -1,5 +1,5 @@
 """Push stream of the litter boxes."""
 
-from .supervisor import NeakasaPushClient
+from .supervisor import NeakasaPushSupervisor
 
-__all__ = ["NeakasaPushClient"]
+__all__ = ["NeakasaPushSupervisor"]

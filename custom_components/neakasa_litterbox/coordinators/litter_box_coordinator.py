@@ -1,8 +1,10 @@
 """Coordinator that polls the litter boxes of an account."""
 
 import asyncio
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
@@ -24,13 +26,14 @@ from ..models import NeakasaPayload
 from ..statistics import build_snapshot
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from datetime import timedelta
 
     from homeassistant.core import HomeAssistant
     from neakasa_litterbox_sdk import Device
 
     from ..api import NeakasaApiClient
-    from ..models import NeakasaConfigEntry, NeakasaDeviceSnapshot
+    from ..models import NeakasaConfigEntry, NeakasaDeviceSnapshot, StatusValue
 
 _TRANSIENT_RETRY_ATTEMPTS = 3
 _TRANSIENT_RETRY_BASE_DELAY = 2.0
@@ -70,12 +73,41 @@ class NeakasaLitterBoxCoordinator(DataUpdateCoordinator["NeakasaPayload"]):
         self._failures_in_a_row = 0
         self._paused_until = 0.0
         self._last_failure: NeakasaApiClientError | None = None
+        # What each litter box reported since the last poll began.
+        self._newer_status: dict[str, dict[str, StatusValue]] = {}
+
+    @callback
+    def async_update_status(
+        self, device_name: str, changes: Mapping[str, StatusValue]
+    ) -> None:
+        """
+        Show what a litter box reported, or was told, without waiting for a poll.
+
+        ``async_set_updated_data`` would do it too, but it starts the interval again:
+        a box that reports often would put off the next poll forever, and the cats and
+        their visits only come from there. It would also mark the last poll as good,
+        which a push says nothing about.
+        """
+        for iot_id, snapshot in self.data.devices.items():
+            if snapshot.device.device_name != device_name:
+                continue
+            self._newer_status.setdefault(device_name, {}).update(changes)
+            self.data = replace(
+                self.data,
+                devices={
+                    **self.data.devices,
+                    iot_id: _with_status(snapshot, changes),
+                },
+            )
+            self.async_update_listeners()
+            return
 
     async def _async_update_data(self) -> NeakasaPayload:
         """Fetch everything, tolerating a single failure."""
         now = self.hass.loop.time()
         if self._last_failure is not None and now < self._paused_until:
             return self._last_known_or_raise(self._last_failure)
+        self._newer_status = {}
         sign_in_attempts = self._client.sign_in_attempts
         try:
             payload = await self._async_fetch_signing_in_once(sign_in_attempts)
@@ -135,18 +167,24 @@ class NeakasaLitterBoxCoordinator(DataUpdateCoordinator["NeakasaPayload"]):
         sign in twice.
         """
         try:
-            return NeakasaPayload(
-                devices={
-                    device.iot_id: await self._async_fetch_device(device)
-                    for device in await self._client.async_list_devices()
-                }
-            )
+            snapshots = {
+                device.iot_id: await self._async_fetch_device(device)
+                for device in await self._client.async_list_devices()
+            }
         except NeakasaApiClientDeviceBusyError as exception:
             last_known: NeakasaPayload | None = self.data
             if last_known is None:
                 raise
             LOGGER.debug("Serving the last known data during a cycle: %s", exception)
             return last_known
+        return NeakasaPayload(
+            devices={
+                iot_id: _with_status(
+                    snapshot, self._newer_status.get(snapshot.device.device_name, {})
+                )
+                for iot_id, snapshot in snapshots.items()
+            }
+        )
 
     async def _async_fetch_device(self, device: Device) -> NeakasaDeviceSnapshot:
         """
@@ -207,6 +245,14 @@ class NeakasaLitterBoxCoordinator(DataUpdateCoordinator["NeakasaPayload"]):
             translation_key="update_failed",
             translation_placeholders={"error": str(exception)},
         ) from exception
+
+
+def _with_status(
+    snapshot: NeakasaDeviceSnapshot, changes: Mapping[str, StatusValue]
+) -> NeakasaDeviceSnapshot:
+    """Return a snapshot with fields of its status changed."""
+    # mypy cannot see that the keys are fields of the status.
+    return replace(snapshot, status=replace(snapshot.status, **changes))  # type: ignore[arg-type]
 
 
 def _worst_failure(failures: list[BaseException]) -> BaseException:

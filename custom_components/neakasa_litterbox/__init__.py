@@ -21,7 +21,7 @@ from .const import (
 from .coordinators import NeakasaLitterBoxCoordinator
 from .devices import async_remove_stale_cat_devices, live_identifiers
 from .models import NeakasaData
-from .push import NeakasaPushClient
+from .push import NeakasaPushSupervisor
 from .services import async_register_set_cat_weight
 from .storage import NeakasaActivityRecordTracker, NeakasaSessionStore
 
@@ -116,14 +116,12 @@ async def async_setup_entry(
         activity_record_tracker=activity_record_tracker,
     )
 
-    push = NeakasaPushClient(
+    NeakasaPushSupervisor(
         hass=hass,
-        entry=entry,
-        api=client,
+        config_entry=entry,
+        client=client,
         coordinator=coordinator,
-    )
-    push.async_start()
-    entry.async_on_unload(push.async_stop)
+    ).async_start()
     entry.async_on_unload(activity_record_tracker.async_save)
 
     async_remove_stale_cat_devices(hass, entry)
