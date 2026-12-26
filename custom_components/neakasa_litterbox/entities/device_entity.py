@@ -1,6 +1,5 @@
 """Base entity of a litter box."""
 
-import dataclasses
 from typing import TYPE_CHECKING
 
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -8,12 +7,11 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from ..const import ATTRIBUTION, DOMAIN, MANUFACTURER
 from ..coordinators import NeakasaLitterBoxCoordinator
-from ..models import NeakasaPayload
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from ..models import NeakasaDeviceSnapshot
+    from ..models import NeakasaDeviceSnapshot, StatusValue
 
 
 class NeakasaDeviceEntity(CoordinatorEntity[NeakasaLitterBoxCoordinator]):
@@ -58,18 +56,8 @@ class NeakasaDeviceEntity(CoordinatorEntity[NeakasaLitterBoxCoordinator]):
             hw_version=snapshot.device.hardware_version,
         )
 
-    def apply_optimistic_status(self, changes: Mapping[str, bool | int | str]) -> None:
+    def apply_optimistic_status(self, changes: Mapping[str, StatusValue]) -> None:
         """Show what a command changed before the litter box confirms it."""
         snapshot = self.snapshot
-        if snapshot is None:
-            return
-        # mypy cannot see that the keys are fields of the status.
-        status = dataclasses.replace(snapshot.status, **changes)  # type: ignore[arg-type]
-        self.coordinator.async_set_updated_data(
-            NeakasaPayload(
-                devices={
-                    **self.coordinator.data.devices,
-                    self._iot_id: dataclasses.replace(snapshot, status=status),
-                }
-            )
-        )
+        if snapshot is not None:
+            self.coordinator.async_update_status(snapshot.device.device_name, changes)

@@ -1,15 +1,13 @@
-"""MQTT push client wiring the SDK status stream into the coordinator."""
+"""Supervisor of the stream that brings what the litter boxes change."""
 
 import asyncio
-import contextlib
-import dataclasses
+from dataclasses import fields
 from typing import TYPE_CHECKING
 
 from homeassistant.core import callback
 from neakasa_litterbox_sdk import DeviceStatus
 
-from ..const import LOGGER
-from ..models import NeakasaPayload
+from ..const import DOMAIN, LOGGER
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -19,233 +17,143 @@ if TYPE_CHECKING:
     from ..coordinators import NeakasaLitterBoxCoordinator
     from ..models import NeakasaConfigEntry
 
+_STATUS_FIELDS = frozenset(field.name for field in fields(DeviceStatus))
 
-_STATUS_FIELDS: frozenset[str] = frozenset(
-    f.name for f in dataclasses.fields(DeviceStatus)
-)
-
-_INITIAL_BACKOFF_SECONDS = 5.0
-_MAX_BACKOFF_SECONDS = 300.0
-# How often the supervisor polls the transport's dispatch task for liveness.
-_HEALTH_CHECK_INTERVAL_SECONDS = 15.0
-# A connection that survives this long resets the reconnect backoff.
-_STABLE_UPTIME_SECONDS = 60.0
+_INITIAL_BACKOFF_SECONDS = 1.0
+_MAX_BACKOFF_SECONDS = 120.0
+# A connection that lasted this long was good, and the next one follows its loss at
+# once. One the broker refuses or drops right away makes the pauses grow.
+_STABLE_UPTIME_SECONDS = 10.0
+# What a shorter outage hid waits for the next scheduled poll. A connection that
+# drops all the time would otherwise poll the cloud all the time.
+_LONG_OUTAGE_SECONDS = 30.0
 
 
-class NeakasaPushClient:
+class NeakasaPushSupervisor:
     """
-    Bridges the SDK :class:`StatusStream` into the HA coordinator.
+    Keep one push stream open, and nobody else reconnects it.
 
-    Maintains a single live stream and respawns it with exponential
-    backoff when it dies, then triggers a coordinator refresh after each
-    recovery. The SDK retries a dropped connection on its own and only
-    reports the failure once ``run_forever`` raises; the supervisor waits
-    on that and, as a fallback, on the transport's dispatch task.
+    The SDK can reconnect by itself, but with the session it had when the stream was
+    built, which may be long gone. It is told not to, so each connection starts from
+    a new stream with the current session.
     """
 
     def __init__(
         self,
         hass: HomeAssistant,
-        entry: NeakasaConfigEntry,
-        api: NeakasaApiClient,
+        config_entry: NeakasaConfigEntry,
+        client: NeakasaApiClient,
         coordinator: NeakasaLitterBoxCoordinator,
     ) -> None:
-        """Bind the push client to the active coordinator and SDK client."""
+        """Take the client to connect with and the coordinator to report to."""
         self._hass = hass
-        self._entry = entry
-        self._api = api
+        self._config_entry = config_entry
+        self._client = client
         self._coordinator = coordinator
-        self._stream: StatusStream | None = None
-        self._supervisor: asyncio.Task[None] | None = None
-        self._stopping: bool = False
+        self._disconnected_at = 0.0
+        self._connected_at: float | None = None
+        self._is_reported_lost = False
 
     @callback
     def async_start(self) -> None:
         """
-        Start the supervisor, which opens the MQTT stream in the background.
+        Open the stream in the background.
 
-        Opening the stream takes over a second, and nothing in the setup
-        needs it: the coordinator already holds the first refresh, and pushes
-        only overlay it. The supervisor runs as an entry background task so
-        Home Assistant cancels it with the entry.
+        It takes over a second and nothing in the setup needs it. Unloading the entry
+        cancels the task and waits for the stream to close.
         """
-        if self._supervisor is not None:
-            return
-        self._stopping = False
-        self._supervisor = self._entry.async_create_background_task(
+        self._config_entry.async_create_background_task(
             self._hass,
-            self._supervise(),
-            name="neakasa_litterbox.push_supervisor",
+            self._async_supervise(),
+            name=f"{DOMAIN} push supervisor",
         )
 
-    async def async_stop(self) -> None:
-        """Stop the supervisor and tear down the live stream. Idempotent."""
-        self._stopping = True
-        supervisor, self._supervisor = self._supervisor, None
-        if supervisor is not None:
-            supervisor.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await supervisor
-        await self._close_stream()
-
-    async def _connect_once(self) -> bool:
-        """Try to open the stream once; log and continue on failure."""
-        if self._stream is not None:
-            return True
-        stream = self._api.watch_status()
-        stream.on_change(self._handle_change)
-        try:
-            await stream.start()
-        except asyncio.CancelledError:
-            # A stop can land after the connection opened but before this
-            # task resumed; without this the session would outlive the entry.
-            await stream.stop()
-            raise
-        except Exception:  # noqa: BLE001 - any push start failure degrades to polling-only
-            LOGGER.warning(
-                "Push stream failed to start; integration will rely on polling",
-                exc_info=True,
-            )
-            return False
-        self._stream = stream
-        LOGGER.debug("Neakasa push stream started")
-        return True
-
-    async def _supervise(self) -> None:
-        """Open the stream, then reopen it with exponential backoff whenever it dies."""
+    async def _async_supervise(self) -> None:
+        """Open the stream again, waiting longer each time, whatever ended it."""
         backoff = _INITIAL_BACKOFF_SECONDS
-        loop = asyncio.get_running_loop()
-        missed_updates = False
-        while not self._stopping:
-            if self._stream is None:
-                if not await self._connect_once():
-                    missed_updates = True
-                    await asyncio.sleep(backoff)
-                    backoff = min(backoff * 2, _MAX_BACKOFF_SECONDS)
-                    continue
-                if missed_updates:
-                    self._hass.async_create_task(
-                        self._coordinator.async_request_refresh(),
-                    )
-            missed_updates = True
-            connected_at = loop.time()
-            cause = await self._wait_for_stream_death()
-            if self._stopping:
-                return  # type: ignore[unreachable]
-            await self._close_stream()
-            uptime = loop.time() - connected_at
-            if uptime >= _STABLE_UPTIME_SECONDS:
+        self._disconnected_at = self._hass.loop.time()
+        while True:
+            self._connected_at = None
+            try:
+                await self._async_stream()
+                reason = "the stream ended"
+            # Anything that got out of here would end the stream for good.
+            except Exception as exception:  # noqa: BLE001
+                reason = str(exception) or type(exception).__name__
+                LOGGER.debug("Push stream failed", exc_info=True)
+            if self._was_stable():
                 backoff = _INITIAL_BACKOFF_SECONDS
-            else:
-                backoff = min(backoff * 2, _MAX_BACKOFF_SECONDS)
-            LOGGER.warning(
-                "Push stream lost after %.0fs (%s); reconnecting in %.0fs",
-                uptime,
-                cause,
-                backoff,
-            )
+            if not self._is_reported_lost:
+                self._is_reported_lost = True
+                LOGGER.warning(
+                    "Push stream lost, relying on polling until it is back: %s", reason
+                )
             await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, _MAX_BACKOFF_SECONDS)
 
-    async def _wait_for_stream_death(self) -> str:
-        """
-        Block until the stream dies and return why.
+    def _was_stable(self) -> bool:
+        """Note when a connection ended and tell whether it had lasted."""
+        if self._connected_at is None:
+            return False
+        self._disconnected_at = self._hass.loop.time()
+        return self._disconnected_at - self._connected_at >= _STABLE_UPTIME_SECONDS
 
-        The stream is dead once ``run_forever`` returns or raises, which
-        is how the SDK reports that its own reconnect attempts ran out,
-        or once the live transport's dispatch task ends. While the SDK
-        reconnects it holds no transport and ``run_forever`` keeps
-        waiting, so that window does not count as a death.
-        """
-        stream = self._stream
-        if stream is None:
-            return "stream closed"
-        run_forever = asyncio.create_task(
-            stream.run_forever(),
-            name="neakasa_litterbox.push_run_forever",
-        )
-        dispatcher = asyncio.create_task(
-            _wait_for_dispatcher_exit(stream),
-            name="neakasa_litterbox.push_dispatch_watch",
-        )
-        watchers = (run_forever, dispatcher)
+    async def _async_stream(self) -> None:
+        """Hold one stream until it ends or fails."""
+        stream = self._client.watch_status()
+        stream.on_change(self._handle_change)
+        await self._async_open(stream)
         try:
-            await asyncio.wait(watchers, return_when=asyncio.FIRST_COMPLETED)
+            self._connected_at = self._hass.loop.time()
+            outage = self._connected_at - self._disconnected_at
+            if self._is_reported_lost:
+                self._is_reported_lost = False
+                LOGGER.info("Push stream back after %.0f s", outage)
+            if outage >= _LONG_OUTAGE_SECONDS:
+                self._config_entry.async_create_background_task(
+                    self._hass,
+                    self._coordinator.async_request_refresh(),
+                    name=f"{DOMAIN} refresh after a push outage",
+                )
+            await stream.run_forever()
         finally:
-            for watcher in watchers:
-                watcher.cancel()
-            await asyncio.gather(*watchers, return_exceptions=True)
-        if not run_forever.cancelled():
-            error = run_forever.exception()
-            if error is not None:
-                return f"stream gave up: {error}"
-            return "stream ended"
-        return "MQTT dispatcher stopped"
-
-    async def _close_stream(self) -> None:
-        """Stop the active stream, swallowing teardown errors."""
-        stream, self._stream = self._stream, None
-        if stream is None:
-            return
-        try:
             await stream.stop()
-        except Exception:  # noqa: BLE001 - shutdown should swallow any transport error
-            LOGGER.debug("Push stream stop raised; ignoring", exc_info=True)
 
-    def _handle_change(self, update: StatusUpdate) -> None:
-        """Merge an MQTT delta into the coordinator's last payload."""
-        payload: NeakasaPayload | None = self._coordinator.data
-        if payload is None:
-            return
-        target = next(
-            (
-                snap
-                for snap in payload.devices.values()
-                if snap.device.device_name == update.device_name
-            ),
-            None,
+    async def _async_open(self, stream: StatusStream) -> None:
+        """
+        Open a stream, and close it if the entry unloads meanwhile.
+
+        A connection to the broker cannot be interrupted: it opens in a thread, and
+        the SDK forgets the ones it did not wait for, which then stay open for good.
+        So it goes on without the entry until there is something to close.
+        """
+        opening = self._hass.async_create_background_task(
+            stream.start(), name=f"{DOMAIN} push connection"
         )
-        if target is None:
-            return
-        # SDK fans the ``StatusUpdate`` payload into a generic JSON shape; we
-        # filter to known ``DeviceStatus`` fields whose values are always
-        # str/int/bool per the dataclass schema before handing them off.
-        patch: dict[str, bool | int | str] = {
+        try:
+            await asyncio.shield(opening)
+        except asyncio.CancelledError:
+            self._hass.async_create_background_task(
+                _async_close_once_open(stream, opening),
+                name=f"{DOMAIN} end of a push connection",
+            )
+            raise
+
+    @callback
+    def _handle_change(self, update: StatusUpdate) -> None:
+        """Hand what changed to the coordinator, without the fields nobody knows."""
+        changes = {
             key: value
             for key, value in update.changes.items()
             if key in _STATUS_FIELDS and isinstance(value, (bool, int, str))
         }
-        if not patch:
-            return
-        # ``patch`` was filtered to DeviceStatus fields above; mypy can't see it.
-        new_status = dataclasses.replace(target.status, **patch)  # type: ignore[arg-type]
-        new_snapshot = dataclasses.replace(target, status=new_status)
-        new_payload = NeakasaPayload(
-            devices={
-                **payload.devices,
-                target.device.iot_id: new_snapshot,
-            },
-        )
-        self._coordinator.async_set_updated_data(new_payload)
+        if changes:
+            self._coordinator.async_update_status(update.device_name, changes)
 
 
-async def _wait_for_dispatcher_exit(stream: StatusStream) -> None:
-    """Return once the stream's live transport has a finished dispatch task."""
-    while True:
-        dispatch_task = _dispatch_task(stream)
-        if isinstance(dispatch_task, asyncio.Task) and dispatch_task.done():
-            return
-        await asyncio.sleep(_HEALTH_CHECK_INTERVAL_SECONDS)
-
-
-def _dispatch_task(stream: StatusStream) -> object | None:
-    """
-    Return the SDK transport's dispatch task, or ``None`` if not exposed.
-
-    A fallback next to ``run_forever``: ``getattr`` guards against the
-    SDK reshaping internals, in which case only ``run_forever`` reports
-    deaths. The transport is ``None`` while the SDK reconnects.
-    """
-    transport = getattr(stream, "_transport", None)
-    if transport is None:
-        return None
-    return getattr(transport, "_dispatch_task", None)
+async def _async_close_once_open(
+    stream: StatusStream, opening: asyncio.Task[None]
+) -> None:
+    """Wait for a connection nobody wants any more and close it."""
+    await asyncio.wait({opening})
+    await stream.stop()

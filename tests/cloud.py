@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from neakasa_litterbox_sdk import TransportError
+from neakasa_litterbox_sdk import NeakasaClient, TransportError
 from neakasa_litterbox_sdk.aliyun.transport import AliyunTransport
 from neakasa_litterbox_sdk.auth.transport import HttpTransport
 from neakasa_litterbox_sdk.crypto import aes_encrypt_with_boot_key, md5_double_hex
@@ -39,6 +39,8 @@ MQTT_CREDENTIALS = "mqtt credentials"
 POLL = Counter({DEVICES: 1, STATUS: 1, CATS: 1, RECORDS: 1})
 # The handshake that exchanges a sign-in for the token of the gateway.
 HANDSHAKE = Counter({"region": 1, "vid": 1, "sid": 1, "iot token": 1})
+# What only a setup does, with the poll it starts with.
+CONNECTIONS_PER_SETUP = {MQTT_CREDENTIALS: 1, "connect": 1, "bind": 1, "disconnect": 1}
 
 SESSION_REJECTED = 1007
 SYSTEM_ERROR = 1001
@@ -156,6 +158,7 @@ class FakeCloud:
         self.requests: list[str] = []
         self.payloads: list[tuple[str, dict]] = []
         self.connections: list[FakeMqttTransport] = []
+        self.closed_clients = 0
         self.most_logins_at_once = 0
         self._logins_in_flight = 0
         self._issued = 0
@@ -243,7 +246,11 @@ class FakeCloud:
         async def call_oa(_transport, path, *, body, **_options):
             return await cloud._open_account(_OPEN_ACCOUNT_PATHS[path], body)
 
+        async def close(_client):
+            cloud.closed_clients += 1
+
         with (
+            patch.object(NeakasaClient, "close", close),
             patch.object(
                 HttpTransport, "signed_get_data_envelope", signed_get_data_envelope
             ),
@@ -379,9 +386,20 @@ class FakeMqttTransport:
         self._on_message = on_message
         self._on_connection_lost = on_connection_lost
         self.is_open = False
+        self._is_known_open = False
         cloud.connections.append(self)
 
     async def connect(self) -> None:
+        """
+        Open the connection, even when nobody waits for it any more.
+
+        The real one opens in a thread, and the SDK only keeps what it can close
+        once this returns.
+        """
+        await asyncio.shield(asyncio.create_task(self._open()))
+        self._is_known_open = True
+
+    async def _open(self) -> None:
         await self._cloud.request("connect", {})
         self.is_open = True
 
@@ -397,7 +415,8 @@ class FakeMqttTransport:
 
     async def disconnect(self) -> None:
         await self._cloud.request("disconnect", {})
-        self.is_open = False
+        if self._is_known_open:
+            self.is_open = False
 
     def drop(self, error: Exception | None = None) -> None:
         """Lose the connection, as the broker does now and then."""

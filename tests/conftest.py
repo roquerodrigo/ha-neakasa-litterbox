@@ -66,9 +66,11 @@ def config_entry(hass) -> MockConfigEntry:
 
 @pytest.fixture
 async def loaded_entry(hass, config_entry, cloud) -> MockConfigEntry:
-    """Set the entry up; the requests of the setup are not counted afterwards."""
+    """Set the entry up, push stream included, and leave its requests uncounted."""
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
+    await settle()
+    assert cloud.open_connections
     cloud.counted()
     return config_entry
 
@@ -85,17 +87,12 @@ def poll(hass, loaded_entry):
 
 @pytest.fixture
 def pass_time(hass, freezer):
-    """
-    Move the clock and let what it triggers run.
-
-    The background tasks are not awaited, since the push stream never ends.
-    """
+    """Move the clock and let what it triggers run."""
 
     async def _pass_time(delay: timedelta) -> None:
         freezer.tick(delay)
         async_fire_time_changed(hass)
-        for _ in range(50):
-            await asyncio.sleep(0)
+        await settle()
         await hass.async_block_till_done()
 
     return _pass_time
