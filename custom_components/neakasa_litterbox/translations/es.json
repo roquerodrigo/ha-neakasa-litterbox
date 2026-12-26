@@ -8,6 +8,11 @@
                     "username": "Correo electrónico",
                     "password": "Contraseña",
                     "region": "Región"
+                },
+                "data_description": {
+                    "username": "El correo electrónico que usas en la aplicación de Neakasa.",
+                    "password": "La contraseña de esa cuenta.",
+                    "region": "La región de la cuenta. Una cuenta solo existe en la región en la que se creó."
                 }
             },
             "reauth_confirm": {
@@ -17,6 +22,11 @@
                     "username": "Correo electrónico",
                     "password": "Contraseña",
                     "region": "Región"
+                },
+                "data_description": {
+                    "username": "El correo electrónico que usas en la aplicación de Neakasa.",
+                    "password": "La contraseña de esa cuenta.",
+                    "region": "La región de la cuenta. Una cuenta solo existe en la región en la que se creó."
                 }
             },
             "reconfigure": {
@@ -26,6 +36,11 @@
                     "username": "Correo electrónico",
                     "password": "Contraseña",
                     "region": "Región"
+                },
+                "data_description": {
+                    "username": "El correo electrónico que usas en la aplicación de Neakasa.",
+                    "password": "La contraseña de esa cuenta.",
+                    "region": "La región de la cuenta. Una cuenta solo existe en la región en la que se creó."
                 }
             }
         },
@@ -49,6 +64,10 @@
                 "data": {
                     "scan_interval": "Intervalo de sondeo (segundos)",
                     "statistics_lookback_days": "Días de histórico para estadísticas"
+                },
+                "data_description": {
+                    "scan_interval": "Cada cuánto se lee todo de la nube, incluidas las visitas. Los cambios que informa el arenero llegan al instante.",
+                    "statistics_lookback_days": "Cuántos días del historial de visitas se leen, de 1 a 30."
                 }
             }
         }

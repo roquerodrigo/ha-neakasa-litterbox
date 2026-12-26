@@ -27,7 +27,7 @@ from .storage import NeakasaActivityRecordTracker, NeakasaSessionStore
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.device_registry import DeviceEntry
+    from homeassistant.helpers.device_registry import AnyDeviceEntry
     from homeassistant.helpers.typing import ConfigType
 
     from .models import (
@@ -49,7 +49,7 @@ PLATFORMS: tuple[Platform, ...] = (
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
-async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:  # noqa: ARG001 - signature fixed by Home Assistant
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:  # noqa: ARG001 -- part of the signature Home Assistant calls
     """Register the service actions, which outlive any single config entry."""
     async_register_set_cat_weight(hass)
     return True
@@ -59,7 +59,7 @@ async def async_setup_entry(
     hass: HomeAssistant,
     entry: NeakasaConfigEntry,
 ) -> bool:
-    """Set up the Neakasa Litterbox integration from a config entry."""
+    """Set up a Neakasa account from a config entry."""
     config = cast("NeakasaConfigData", entry.data)
     options = cast("NeakasaOptionsData", entry.options)
     session_store = NeakasaSessionStore(
@@ -74,10 +74,8 @@ async def async_setup_entry(
         region=config["region"],
         session_listener=session_store.async_schedule_save,
     )
-    # Registered before any await so the SDK session is closed even when
-    # setup fails later (Home Assistant runs the on_unload callbacks on a
-    # failed setup too); otherwise every ConfigEntryNotReady retry would
-    # leak one aiohttp session.
+    # Before anything is awaited, since a setup that fails later is not unloaded, but
+    # these are still called.
     entry.async_on_unload(client.async_close)
     entry.async_on_unload(session_store.async_save)
     try:
@@ -125,8 +123,6 @@ async def async_setup_entry(
     entry.async_on_unload(activity_record_tracker.async_save)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
-
     return True
 
 
@@ -134,7 +130,7 @@ async def async_unload_entry(
     hass: HomeAssistant,
     entry: NeakasaConfigEntry,
 ) -> bool:
-    """Handle removal of an entry."""
+    """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
@@ -154,17 +150,16 @@ async def async_remove_entry(
 
 
 async def async_remove_config_entry_device(
-    hass: HomeAssistant,  # noqa: ARG001 - signature fixed by Home Assistant
+    hass: HomeAssistant,  # noqa: ARG001 -- part of the signature Home Assistant calls
     entry: NeakasaConfigEntry,
-    device_entry: DeviceEntry,
+    device_entry: AnyDeviceEntry,
 ) -> bool:
     """
     Let the user delete a litter box or a cat the cloud no longer reports.
 
-    A litter box unpaired from the account keeps its device, and its cats,
-    until someone removes it. Devices still reported stay protected: their
-    entities are recreated only on the next reload, so deleting one mid
-    session would leave the integration without them.
+    A litter box unpaired from the account keeps its device, and its cats, until
+    someone removes it. An entry that is not loaded cannot tell what is reported,
+    and a device that still is comes back when it loads.
     """
     if entry.state is not ConfigEntryState.LOADED:
         return True
@@ -174,11 +169,3 @@ async def async_remove_config_entry_device(
         for domain, identifier in device_entry.identifiers
         if domain == DOMAIN
     )
-
-
-async def async_reload_entry(
-    hass: HomeAssistant,
-    entry: NeakasaConfigEntry,
-) -> None:
-    """Reload config entry."""
-    await hass.config_entries.async_reload(entry.entry_id)
