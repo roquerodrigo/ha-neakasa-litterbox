@@ -24,19 +24,18 @@ class NeakasaAutoCleanSwitch(NeakasaDeviceEntity, SwitchEntity):
         snap = self.snapshot
         return None if snap is None else snap.status.cleaning_enabled
 
-    async def _set(self, *, enabled: bool) -> None:
-        """Push the new state and optimistically reflect it locally."""
-        snap = self.snapshot
-        if snap is None:
-            return
-        client = self.coordinator.config_entry.runtime_data.client
-        await client.async_set_auto_clean(snap.device.device_name, enabled=enabled)
-        self.apply_optimistic_status({"cleaning_enabled": enabled})
-
     async def async_turn_on(self, **_kwargs: object) -> None:
         """Enable auto-clean."""
-        await self._set(enabled=True)
+        await self._async_set(enabled=True)
 
     async def async_turn_off(self, **_kwargs: object) -> None:
         """Disable auto-clean."""
-        await self._set(enabled=False)
+        await self._async_set(enabled=False)
+
+    async def _async_set(self, *, enabled: bool) -> None:
+        """Send the new state and show it."""
+        client = self.coordinator.config_entry.runtime_data.client
+        await self.async_change_status(
+            client.async_set_auto_clean(self.device_name, enabled=enabled),
+            {"cleaning_enabled": enabled},
+        )

@@ -6,10 +6,10 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from ..const import ATTRIBUTION, DOMAIN, MANUFACTURER
-from ..coordinators import NeakasaLitterBoxCoordinator
+from ..coordinators import NeakasaLitterBoxCoordinator, async_run_command
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Mapping
 
     from ..models import NeakasaDeviceSnapshot, StatusValue
 
@@ -24,11 +24,17 @@ class NeakasaDeviceEntity(CoordinatorEntity[NeakasaLitterBoxCoordinator]):
         """Bind the entity to a litter box."""
         super().__init__(coordinator)
         self._iot_id = iot_id
+        self._device_name = coordinator.data.devices[iot_id].device.device_name
 
     @property
     def iot_id(self) -> str:
         """Return the id the cloud gave the litter box."""
         return self._iot_id
+
+    @property
+    def device_name(self) -> str:
+        """Return the name the requests to the cloud use for the litter box."""
+        return self._device_name
 
     @property
     def snapshot(self) -> NeakasaDeviceSnapshot | None:
@@ -56,8 +62,9 @@ class NeakasaDeviceEntity(CoordinatorEntity[NeakasaLitterBoxCoordinator]):
             hw_version=snapshot.device.hardware_version,
         )
 
-    def apply_optimistic_status(self, changes: Mapping[str, StatusValue]) -> None:
-        """Show what a command changed before the litter box confirms it."""
-        snapshot = self.snapshot
-        if snapshot is not None:
-            self.coordinator.async_update_status(snapshot.device.device_name, changes)
+    async def async_change_status(
+        self, command: Awaitable[None], changes: Mapping[str, StatusValue]
+    ) -> None:
+        """Send a command and show what it changes, which the push stream confirms."""
+        await async_run_command(self.coordinator, command, polls=False)
+        self.coordinator.async_update_status(self.device_name, changes)

@@ -158,8 +158,8 @@
         "not_a_cat": {
             "message": "{device_name} is not a cat reported by the Neakasa cloud."
         },
-        "set_cat_weight_failed": {
-            "message": "Failed to save the weight of {cat_name}: {error}"
+        "command_failed": {
+            "message": "Failed to send the command to the Neakasa cloud: {error}"
         }
     }
 }
