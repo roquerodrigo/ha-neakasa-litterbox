@@ -68,6 +68,7 @@ async def test_user_recovers_from_an_error(hass, cloud, request_name, failure, e
     result = await _submit(hass, flow, CREDENTIALS)
     assert result["errors"] == {"base": error}
     assert cloud.logins == 1
+    assert cloud.closed_clients == 1
     cloud.recover()
     result = await _submit(hass, flow, CREDENTIALS)
     assert result["type"] is FlowResultType.CREATE_ENTRY

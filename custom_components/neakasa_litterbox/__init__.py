@@ -18,7 +18,11 @@ from .const import (
     DEFAULT_STATISTICS_LOOKBACK_DAYS,
     DOMAIN,
 )
-from .coordinators import NeakasaLitterBoxCoordinator
+from .coordinators import (
+    NeakasaLitterBoxCoordinator,
+    async_forget_failed_sign_ins,
+    async_pause_after_sign_in,
+)
 from .devices import live_identifiers
 from .models import NeakasaData
 from .push import NeakasaPushSupervisor
@@ -78,36 +82,30 @@ async def async_setup_entry(
     # these are still called.
     entry.async_on_unload(client.async_close)
     entry.async_on_unload(session_store.async_save)
-    try:
-        await client.async_login(cached=await session_store.async_load())
-    except NeakasaApiClientAuthenticationError as exception:
-        raise ConfigEntryAuthFailed(
-            translation_domain=DOMAIN,
-            translation_key="invalid_auth",
-        ) from exception
-    except NeakasaApiClientError as exception:
-        raise ConfigEntryNotReady(
-            translation_domain=DOMAIN,
-            translation_key="sign_in_failed",
-            translation_placeholders={"error": str(exception)},
-        ) from exception
-
     activity_record_tracker = NeakasaActivityRecordTracker(hass, entry.entry_id)
     await activity_record_tracker.async_load()
+    scan_interval = options.get("scan_interval", DEFAULT_SCAN_INTERVAL_SECONDS)
     coordinator = NeakasaLitterBoxCoordinator(
         hass=hass,
         config_entry=entry,
         client=client,
-        scan_interval=timedelta(
-            seconds=options.get("scan_interval", DEFAULT_SCAN_INTERVAL_SECONDS),
-        ),
+        scan_interval=timedelta(seconds=scan_interval),
         statistics_lookback=timedelta(
             days=options.get(
                 "statistics_lookback_days", DEFAULT_STATISTICS_LOOKBACK_DAYS
             ),
         ),
     )
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        await _async_login(client, session_store)
+        await coordinator.async_config_entry_first_refresh()
+    except ConfigEntryNotReady as exception:
+        if client.sign_in_attempts:
+            exception.retry_after = async_pause_after_sign_in(
+                hass, entry.entry_id, scan_interval
+            )
+        raise
+    async_forget_failed_sign_ins(hass, entry.entry_id)
     entry.runtime_data = NeakasaData(
         client=client,
         coordinator=coordinator,
@@ -126,6 +124,25 @@ async def async_setup_entry(
     return True
 
 
+async def _async_login(
+    client: NeakasaApiClient, session_store: NeakasaSessionStore
+) -> None:
+    """Resume the stored session, or sign in without one."""
+    try:
+        await client.async_login(cached=await session_store.async_load())
+    except NeakasaApiClientAuthenticationError as exception:
+        raise ConfigEntryAuthFailed(
+            translation_domain=DOMAIN,
+            translation_key="invalid_auth",
+        ) from exception
+    except NeakasaApiClientError as exception:
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN,
+            translation_key="sign_in_failed",
+            translation_placeholders={"error": str(exception)},
+        ) from exception
+
+
 async def async_unload_entry(
     hass: HomeAssistant,
     entry: NeakasaConfigEntry,
@@ -140,6 +157,7 @@ async def async_remove_entry(
 ) -> None:
     """Delete what the integration stored for an entry being removed."""
     config = cast("NeakasaConfigData", entry.data)
+    async_forget_failed_sign_ins(hass, entry.entry_id)
     await NeakasaActivityRecordTracker(hass, entry.entry_id).async_remove()
     await NeakasaSessionStore(
         hass,

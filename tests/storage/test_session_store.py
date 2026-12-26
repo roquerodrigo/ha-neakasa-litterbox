@@ -1,4 +1,5 @@
 import dataclasses
+from unittest.mock import patch
 
 import pytest
 from neakasa_litterbox_sdk import LoginResult, UserInfo
@@ -138,3 +139,11 @@ async def test_remove_deletes_the_file(hass, hass_storage, sample_session):
     await store.async_save()
     await store.async_remove()
     assert _STORAGE_KEY not in hass_storage
+
+
+def test_only_home_assistant_can_read_the_file(hass):
+    with patch(
+        "custom_components.neakasa_litterbox.storage.session_store.Store"
+    ) as store:
+        _store(hass)
+    assert store.call_args.kwargs["private"] is True
