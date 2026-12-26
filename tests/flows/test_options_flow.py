@@ -1,7 +1,8 @@
 from datetime import timedelta
 
+import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 
 from ..cloud import CONNECTIONS_PER_SETUP, POLL
 from ..conftest import settle
@@ -43,3 +44,17 @@ async def test_new_options_reload_the_entry_once(hass, loaded_entry, cloud):
     assert coordinator.update_interval == timedelta(seconds=60)
     [*_, window] = [payload for name, payload in cloud.payloads if name == "records"]
     assert int(window["end_time"]) - int(window["start_time"]) == 14 * 86400
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"scan_interval": 59},
+        {"statistics_lookback_days": 0},
+        {"statistics_lookback_days": 31},
+    ],
+)
+async def test_values_out_of_range_are_refused(hass, loaded_entry, options):
+    flow = await hass.config_entries.options.async_init(loaded_entry.entry_id)
+    with pytest.raises(InvalidData):
+        await hass.config_entries.options.async_configure(flow["flow_id"], options)

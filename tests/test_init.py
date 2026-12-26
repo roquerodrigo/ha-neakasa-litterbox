@@ -1,5 +1,6 @@
 from datetime import timedelta
 from importlib import import_module
+from itertools import pairwise
 
 import pytest
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
@@ -17,7 +18,19 @@ from custom_components.neakasa_litterbox.const import (
     DOMAIN,
 )
 
-from .cloud import CATS, HANDSHAKE, IOT_ID, LOGIN, OFFLINE, POLL, cat, device
+from .cloud import (
+    CATS,
+    DEVICE_BUSY,
+    DEVICES,
+    HANDSHAKE,
+    IOT_ID,
+    LOGIN,
+    OFFLINE,
+    POLL,
+    STATUS,
+    cat,
+    device,
+)
 from .conftest import CREDENTIALS
 
 CAT_IDENTIFIER = (DOMAIN, f"{IOT_ID}-cat-42")
@@ -206,3 +219,83 @@ async def test_an_entry_that_never_loaded_can_be_removed(hass, cloud):
     entry.add_to_hass(hass)
     await hass.config_entries.async_remove(entry.entry_id)
     assert not hass.config_entries.async_entries(DOMAIN)
+
+
+async def _pauses(hass, entry, pass_time, cloud, minutes: int) -> list[int]:
+    """Return the minutes in which the setup signed in."""
+    await hass.config_entries.async_setup(entry.entry_id)
+    signed_in_at = [0] * cloud.counted()[LOGIN]
+    for minute in range(1, minutes + 1):
+        await pass_time(timedelta(minutes=1))
+        signed_in_at += [minute] * cloud.counted()[LOGIN]
+    return signed_in_at
+
+
+@pytest.mark.parametrize(
+    ("request_name", "failure"),
+    [("sid", 500), (LOGIN, OFFLINE), (CATS, 1001), (CATS, 1007), (DEVICES, 401)],
+)
+async def test_a_setup_that_signed_in_waits_longer_each_time(
+    hass, config_entry, cloud, pass_time, request_name, failure
+):
+    cloud.fail(request_name, failure)
+    signed_in_at = await _pauses(hass, config_entry, pass_time, cloud, 200)
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    waits = [after - before for before, after in pairwise(signed_in_at)]
+    # The timer of a retry has a fraction of a second on top.
+    assert [round(wait, -1) for wait in waits] == [10, 20, 40, 60, 60]
+    cloud.recover()
+    for _ in range(61):
+        await pass_time(timedelta(minutes=1))
+    assert config_entry.state is ConfigEntryState.LOADED
+    await hass.config_entries.async_unload(config_entry.entry_id)
+    cloud.fail(request_name, failure)
+    cloud.end_session()
+    hass.config_entries.async_update_entry(
+        config_entry, data=CREDENTIALS | {"region": "eu"}
+    )
+    cloud.counted()
+    assert (await _pauses(hass, config_entry, pass_time, cloud, 12))[-1] in (10, 11)
+
+
+async def test_the_pause_of_a_setup_is_never_shorter_than_the_interval(
+    hass, config_entry, cloud, pass_time
+):
+    hass.config_entries.async_update_entry(
+        config_entry, options={"scan_interval": 7200}
+    )
+    cloud.fail(CATS, 1001)
+    signed_in_at = await _pauses(hass, config_entry, pass_time, cloud, 130)
+    assert len(signed_in_at) == 2
+    assert signed_in_at[-1] >= 120
+
+
+async def test_a_setup_that_did_not_sign_in_is_retried_soon(
+    hass, loaded_entry, cloud, pass_time
+):
+    cloud.fail(DEVICES, OFFLINE)
+    await hass.config_entries.async_reload(loaded_entry.entry_id)
+    assert loaded_entry.state is ConfigEntryState.SETUP_RETRY
+    cloud.recover()
+    await pass_time(timedelta(seconds=6))
+    assert loaded_entry.state is ConfigEntryState.LOADED
+    assert cloud.logins == 0
+
+
+async def test_a_setup_during_a_cycle_waits_for_it(
+    hass, loaded_entry, cloud, pass_time
+):
+    """There is nothing to show until the litter box tells its status."""
+    cloud.fail(STATUS, DEVICE_BUSY)
+    await hass.config_entries.async_reload(loaded_entry.entry_id)
+    assert loaded_entry.state is ConfigEntryState.SETUP_RETRY
+    cloud.recover()
+    await pass_time(timedelta(seconds=6))
+    assert loaded_entry.state is ConfigEntryState.LOADED
+
+
+async def test_unloading_leaves_no_listener(hass, loaded_entry):
+    coordinator = loaded_entry.runtime_data.coordinator
+    assert coordinator._listeners
+    await hass.config_entries.async_unload(loaded_entry.entry_id)
+    assert not coordinator._listeners
