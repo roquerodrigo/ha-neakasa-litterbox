@@ -10,7 +10,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import service
 
 from ..cats import CAT_WEIGHT_UNITS, async_save_cat_weight
-from ..const import DOMAIN
+from ..const import DOMAIN, MAX_CAT_WEIGHT, MIN_CAT_WEIGHT
 from ..devices import cat_identifier
 
 if TYPE_CHECKING:
@@ -29,7 +29,7 @@ SET_CAT_WEIGHT_SCHEMA = probatio.Schema(
         probatio.Required(ATTR_DEVICE_ID): cv.string,
         probatio.Required(ATTR_WEIGHT): probatio.All(
             probatio.Coerce(float),
-            probatio.Range(min=0, min_included=False),
+            probatio.Range(min=MIN_CAT_WEIGHT, max=MAX_CAT_WEIGHT),
         ),
         probatio.Required(ATTR_UNIT): probatio.In(CAT_WEIGHT_UNITS),
     }
