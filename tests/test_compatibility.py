@@ -83,7 +83,7 @@ STATES = {
         },
     ),
     "image.neakasa_m1_whiskers_photo": ("2023-11-14T23:00:00+00:00", {}),
-    # The limits are left out: 0 was never accepted by the litter box.
+    # The minimum and the step are left out, since the litter box never took a 0.
     "number.neakasa_m1_sand_calibration": (
         "60",
         {
