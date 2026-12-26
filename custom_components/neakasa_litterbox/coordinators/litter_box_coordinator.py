@@ -22,6 +22,7 @@ from ..api import (
     NeakasaApiClientSignInFailedError,
 )
 from ..const import DOMAIN, LOGGER
+from ..devices import NeakasaStaleCatRemover
 from ..models import NeakasaPayload
 from ..statistics import build_snapshot
 
@@ -73,6 +74,7 @@ class NeakasaLitterBoxCoordinator(DataUpdateCoordinator["NeakasaPayload"]):
         self._failures_in_a_row = 0
         self._paused_until = 0.0
         self._last_failure: NeakasaApiClientError | None = None
+        self._stale_cat_remover = NeakasaStaleCatRemover(hass, config_entry)
         # What each litter box reported since the last poll began.
         self._newer_status: dict[str, dict[str, StatusValue]] = {}
 
@@ -177,7 +179,7 @@ class NeakasaLitterBoxCoordinator(DataUpdateCoordinator["NeakasaPayload"]):
                 raise
             LOGGER.debug("Serving the last known data during a cycle: %s", exception)
             return last_known
-        return NeakasaPayload(
+        payload = NeakasaPayload(
             devices={
                 iot_id: _with_status(
                     snapshot, self._newer_status.get(snapshot.device.device_name, {})
@@ -185,6 +187,8 @@ class NeakasaLitterBoxCoordinator(DataUpdateCoordinator["NeakasaPayload"]):
                 for iot_id, snapshot in snapshots.items()
             }
         )
+        self._stale_cat_remover.async_remove_missing(payload)
+        return payload
 
     async def _async_fetch_device(self, device: Device) -> NeakasaDeviceSnapshot:
         """

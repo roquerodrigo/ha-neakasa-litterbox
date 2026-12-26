@@ -10,6 +10,8 @@ ATTRIBUTION = "Data provided by the Neakasa cloud"
 
 DEFAULT_SCAN_INTERVAL_SECONDS = 600
 MIN_SCAN_INTERVAL_SECONDS = 60
+# An hour at the shortest interval, and ten at the default one.
+STALE_CAT_POLLS = 60
 
 DEFAULT_STATISTICS_LOOKBACK_DAYS = 7
 MIN_STATISTICS_LOOKBACK_DAYS = 1

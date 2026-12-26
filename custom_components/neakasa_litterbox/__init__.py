@@ -19,7 +19,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinators import NeakasaLitterBoxCoordinator
-from .devices import async_remove_stale_cat_devices, live_identifiers
+from .devices import live_identifiers
 from .models import NeakasaData
 from .push import NeakasaPushSupervisor
 from .services import async_register_set_cat_weight
@@ -123,13 +123,6 @@ async def async_setup_entry(
         coordinator=coordinator,
     ).async_start()
     entry.async_on_unload(activity_record_tracker.async_save)
-
-    async_remove_stale_cat_devices(hass, entry)
-    entry.async_on_unload(
-        coordinator.async_add_listener(
-            lambda: async_remove_stale_cat_devices(hass, entry)
-        )
-    )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
