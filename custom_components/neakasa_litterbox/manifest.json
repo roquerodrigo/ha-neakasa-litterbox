@@ -1,11 +1,18 @@
 {
   "domain": "neakasa_litterbox",
   "name": "Neakasa Litterbox",
+  "categories": [
+    "pets"
+  ],
   "codeowners": [
     "@roquerodrigo"
   ],
   "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "documentation": "https://github.com/roquerodrigo/ha-neakasa-litterbox",
+  "integration_type": "hub",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/roquerodrigo/ha-neakasa-litterbox/issues",
   "requirements": [
