@@ -72,10 +72,10 @@ class NeakasaActivityRecordTracker:
                 cursors[record_type] = record.record_id
                 new_records.append(record)
         if is_new_device:
-            LOGGER.debug("Seeded activity cursors of %s: %s", iot_id, cursors)
+            LOGGER.debug("Seeded the activity cursors of a litter box: %s", cursors)
             new_records = []
         if new_records:
-            LOGGER.debug("New activity records of %s: %d", iot_id, len(new_records))
+            LOGGER.debug("New activity records: %d", len(new_records))
         if is_new_device or new_records:
             self._store.async_delay_save(lambda: self._cursors, _SAVE_DELAY_SECONDS)
         return sorted(new_records, key=lambda r: r.end_time)
