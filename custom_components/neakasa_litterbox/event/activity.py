@@ -38,15 +38,25 @@ class NeakasaActivityEvent(NeakasaDeviceEntity, EventEntity):
         return f"{self.iot_id}_activity"
 
     async def async_added_to_hass(self) -> None:
-        """Report what happened while Home Assistant was not running."""
+        """
+        Report what happened while Home Assistant was not running.
+
+        Home Assistant ignores the states written before the entity is added, which
+        is only when this returns: all but the last record would be lost.
+        """
         await super().async_added_to_hass()
-        self._report_new_records()
+        self.async_on_remove(self.hass.loop.call_soon(self._report_new_records).cancel)
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Report new records before writing the regular state update."""
-        self._report_new_records()
+        """
+        Write the state and then report the new records.
+
+        An event that came straight out of ``unavailable`` would be missed by the
+        automations that ignore the recovery of an entity.
+        """
         super()._handle_coordinator_update()
+        self._report_new_records()
 
     def _report_new_records(self) -> None:
         """Fire one event per record the tracker has not seen yet."""
