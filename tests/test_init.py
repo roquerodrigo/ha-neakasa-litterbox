@@ -1,13 +1,17 @@
 from datetime import timedelta
+from importlib import import_module
 
 import pytest
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE, Platform
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry, mock_device_registry
 
-from custom_components.neakasa_litterbox import async_remove_config_entry_device
+from custom_components.neakasa_litterbox import (
+    PLATFORMS,
+    async_remove_config_entry_device,
+)
 from custom_components.neakasa_litterbox.const import (
     DEFAULT_SCAN_INTERVAL_SECONDS,
     DOMAIN,
@@ -105,6 +109,13 @@ async def test_setup_starts_reauth_when_the_password_is_wrong(
     [flow] = hass.config_entries.flow.async_progress()
     assert flow["context"]["source"] == SOURCE_REAUTH
     assert cloud.logins == 1
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_only_the_platforms_with_commands_take_turns(platform):
+    module = import_module(f"custom_components.neakasa_litterbox.{platform}")
+    has_commands = platform in {Platform.BUTTON, Platform.NUMBER, Platform.SWITCH}
+    assert has_commands == module.PARALLEL_UPDATES
 
 
 async def test_a_cat_is_nested_under_its_litter_box(hass, loaded_entry):
