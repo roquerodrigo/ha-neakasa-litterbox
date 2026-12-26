@@ -146,6 +146,15 @@
         }
     },
     "exceptions": {
+        "invalid_auth": {
+            "message": "The Neakasa cloud refused the email and the password."
+        },
+        "sign_in_failed": {
+            "message": "Failed to sign in to the Neakasa cloud: {error}"
+        },
+        "update_failed": {
+            "message": "Failed to update the litter boxes: {error}"
+        },
         "not_a_cat": {
             "message": "{device_name} is not a cat reported by the Neakasa cloud."
         },

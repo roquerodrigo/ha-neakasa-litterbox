@@ -4,4 +4,4 @@ from .api_client_error import NeakasaApiClientError
 
 
 class NeakasaApiClientAuthenticationError(NeakasaApiClientError):
-    """Exception to indicate an authentication error."""
+    """The cloud refused to sign in with the email and the password."""

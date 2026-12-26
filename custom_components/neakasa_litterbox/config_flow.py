@@ -11,6 +11,7 @@ from .api import (
     NeakasaApiClientAuthenticationError,
     NeakasaApiClientCommunicationError,
     NeakasaApiClientError,
+    NeakasaApiClientSignInFailedError,
 )
 from .const import DEFAULT_REGION, DOMAIN, LOGGER
 from .flows import NeakasaOptionsFlow, build_credentials_schema
@@ -136,7 +137,10 @@ class NeakasaFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         except NeakasaApiClientAuthenticationError as exception:
             LOGGER.warning("Auth error during credential validation: %s", exception)
             return {"base": "auth"}
-        except NeakasaApiClientCommunicationError as exception:
+        except (
+            NeakasaApiClientCommunicationError,
+            NeakasaApiClientSignInFailedError,
+        ) as exception:
             LOGGER.error("Connection error during credential validation: %s", exception)
             return {"base": "connection"}
         except NeakasaApiClientError:

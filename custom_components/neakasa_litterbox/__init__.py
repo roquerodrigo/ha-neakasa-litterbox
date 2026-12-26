@@ -82,10 +82,17 @@ async def async_setup_entry(
     entry.async_on_unload(session_store.async_save)
     try:
         await client.async_login(cached=await session_store.async_load())
-    except NeakasaApiClientAuthenticationError as exc:
-        raise ConfigEntryAuthFailed(str(exc)) from exc
-    except NeakasaApiClientError as exc:
-        raise ConfigEntryNotReady(str(exc)) from exc
+    except NeakasaApiClientAuthenticationError as exception:
+        raise ConfigEntryAuthFailed(
+            translation_domain=DOMAIN,
+            translation_key="invalid_auth",
+        ) from exception
+    except NeakasaApiClientError as exception:
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN,
+            translation_key="sign_in_failed",
+            translation_placeholders={"error": str(exception)},
+        ) from exception
 
     activity_record_tracker = NeakasaActivityRecordTracker(hass, entry.entry_id)
     await activity_record_tracker.async_load()

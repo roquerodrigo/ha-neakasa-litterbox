@@ -146,6 +146,15 @@
         }
     },
     "exceptions": {
+        "invalid_auth": {
+            "message": "A nuvem da Neakasa recusou o e-mail e a senha."
+        },
+        "sign_in_failed": {
+            "message": "Falha ao entrar na nuvem da Neakasa: {error}"
+        },
+        "update_failed": {
+            "message": "Falha ao atualizar as caixas de areia: {error}"
+        },
         "not_a_cat": {
             "message": "{device_name} não é um gato informado pela nuvem da Neakasa."
         },

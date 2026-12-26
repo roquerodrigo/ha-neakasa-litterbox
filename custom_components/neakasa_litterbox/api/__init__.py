@@ -6,7 +6,8 @@ from .exceptions import (
     NeakasaApiClientCommunicationError,
     NeakasaApiClientDeviceBusyError,
     NeakasaApiClientError,
-    NeakasaApiClientSessionExpiredError,
+    NeakasaApiClientSessionRejectedError,
+    NeakasaApiClientSignInFailedError,
 )
 
 __all__ = [
@@ -15,5 +16,6 @@ __all__ = [
     "NeakasaApiClientCommunicationError",
     "NeakasaApiClientDeviceBusyError",
     "NeakasaApiClientError",
-    "NeakasaApiClientSessionExpiredError",
+    "NeakasaApiClientSessionRejectedError",
+    "NeakasaApiClientSignInFailedError",
 ]

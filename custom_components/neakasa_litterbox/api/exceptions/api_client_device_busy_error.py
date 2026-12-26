@@ -4,10 +4,4 @@ from .api_client_error import NeakasaApiClientError
 
 
 class NeakasaApiClientDeviceBusyError(NeakasaApiClientError):
-    """
-    The device is mid-cycle and rejected a readback (cloud code 29003).
-
-    Subclasses :class:`NeakasaApiClientError` so callers that don't care
-    about the distinction still catch it; the coordinator special-cases
-    it to keep the last snapshot instead of marking entities unavailable.
-    """
+    """The litter box is in the middle of a cycle and does not tell its status."""
