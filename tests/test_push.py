@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from neakasa_litterbox_sdk import NeakasaError, StatusUpdate, TransportError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.neakasa_litterbox.const import DOMAIN
 from custom_components.neakasa_litterbox.data import (

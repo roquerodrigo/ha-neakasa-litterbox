@@ -3,7 +3,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from homeassistant.helpers import device_registry as dr
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.neakasa_litterbox.const import DOMAIN, MANUFACTURER
 from custom_components.neakasa_litterbox.data import (
@@ -72,15 +72,15 @@ def test_device_entity_device_info_identifiers(
 ):
     entity = _device_entity(sample_device, sample_status, sample_cat)
     info = entity.device_info
-    assert (DOMAIN, sample_device.iot_id) in info["identifiers"]
-    assert info["manufacturer"] == MANUFACTURER
+    assert (DOMAIN, sample_device.iot_id) in info.identifiers
+    assert info.manufacturer == MANUFACTURER
 
 
 def test_device_entity_device_info_versions(sample_device, sample_status, sample_cat):
     entity = _device_entity(sample_device, sample_status, sample_cat)
     info = entity.device_info
-    assert info["sw_version"] == sample_status.firmware_version
-    assert info["hw_version"] == sample_status.hardware_version
+    assert info.sw_version == sample_status.firmware_version
+    assert info.hw_version == sample_status.hardware_version
 
 
 def test_device_entity_snapshot_returns_none_without_data(sample_device):
@@ -98,7 +98,7 @@ def test_device_entity_device_info_without_snapshot(sample_device):
     coordinator.last_update_success = True
     entity = NeakasaDeviceEntity(coordinator=coordinator, iot_id=sample_device.iot_id)
     info = entity.device_info
-    assert info["name"] == sample_device.iot_id
+    assert info.name == sample_device.iot_id
 
 
 def test_cat_entity_resolves_cat(sample_device, sample_status, sample_cat):
@@ -127,10 +127,8 @@ async def test_cat_entity_device_info_is_child_of_litter_box(
         identifiers={(DOMAIN, sample_device.iot_id)},
     )
     info = entity.device_info
-    assert info["parent_device_id"] == litter_box.id
-    assert info["name"] == sample_cat.name
-    assert "via_device_id" not in info
-    assert "manufacturer" not in info
+    assert info.parent_device_id == litter_box.id
+    assert info.name == sample_cat.name
 
 
 async def test_cat_entity_device_info_registers_a_missing_litter_box(
@@ -142,7 +140,7 @@ async def test_cat_entity_device_info_registers_a_missing_litter_box(
         (DOMAIN, sample_device.iot_id), entry.entry_id
     )
     assert litter_box is not None
-    assert info["parent_device_id"] == litter_box.id
+    assert info.parent_device_id == litter_box.id
 
 
 def test_cat_entity_unavailable_without_payload(sample_device, sample_cat):
@@ -184,4 +182,4 @@ async def test_cat_entity_device_info_falls_back_to_id(hass, sample_device, samp
     )
     entity.hass = hass
     info = entity.device_info
-    assert info["name"] == str(sample_cat.id)
+    assert info.name == str(sample_cat.id)

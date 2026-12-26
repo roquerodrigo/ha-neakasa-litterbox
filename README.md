@@ -36,7 +36,7 @@ library.
 
 ## Requirements
 
-- Home Assistant 2026.10.0 or newer.
+- Home Assistant 2026.12.3 or newer.
 - A Neakasa M1 added to your account in the Neakasa app.
 - The email and password of that account, and the region it belongs to.
 - Internet access from Home Assistant.
@@ -51,10 +51,6 @@ library.
    corner, enter `roquerodrigo/ha-neakasa-litterbox` and select **Add**.
 2. Select **Install**.
 3. Restart Home Assistant.
-
-The Marketplace ships with Home Assistant 2026.11 and later. On older
-versions, add the repository to HACS as a custom repository of type
-**Integration** and install it from there.
 
 ### Manual
 
