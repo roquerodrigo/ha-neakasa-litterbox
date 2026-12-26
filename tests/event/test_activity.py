@@ -1,8 +1,10 @@
+from datetime import timedelta
+
 import pytest
-from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNKNOWN
+from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE, STATE_UNKNOWN
 from pytest_homeassistant.common import async_capture_events
 
-from ..cloud import DEVICE_NAME, record
+from ..cloud import DEVICE_NAME, DEVICES, IOT_ID, OFFLINE, record
 
 ACTIVITY = "event.neakasa_m1_activity"
 CLEANING = {"type": 2, "cat_id": 0, "weight": 20, "unit": ""}
@@ -78,6 +80,37 @@ async def test_each_record_fires_once_oldest_first(hass, poll_with):
     assert _fired(state_changes) == ["cleaning_completed", "cat_visit"]
     await poll_with(*records, _record(7))
     assert _fired(state_changes) == ["cleaning_completed", "cat_visit", "cat_visit"]
+
+
+async def test_a_recovery_is_written_before_the_event(
+    hass, cloud, poll, poll_with, freezer
+):
+    """Automations often leave out what comes from ``unavailable``."""
+    cloud.fail(DEVICES, OFFLINE)
+    await poll()
+    freezer.tick(timedelta(minutes=10))
+    await poll()
+    assert hass.states.get(ACTIVITY).state == STATE_UNAVAILABLE
+    cloud.recover()
+    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
+    await poll_with(_record(2))
+    states = [
+        change.data["new_state"].attributes["event_type"]
+        for change in changes
+        if change.data["entity_id"] == ACTIVITY
+    ]
+    assert states == [None, "cat_visit"]
+
+
+async def test_the_log_does_not_identify_the_litter_box(poll_with, caplog):
+    await poll_with(_record(2))
+    lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "custom_components.neakasa_litterbox"
+    ]
+    assert "New activity records: 1" in lines
+    assert not [line for line in lines if IOT_ID in line]
 
 
 async def test_a_reload_does_not_fire_again(hass, loaded_entry, poll_with):
