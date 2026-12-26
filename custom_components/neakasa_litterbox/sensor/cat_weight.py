@@ -1,9 +1,5 @@
 """Latest measured weight for a cat from the most recent litter box visit."""
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -11,11 +7,8 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import UnitOfMass
 
-from ..cat_profile_weight import normalize_weight_unit
-from ..entity import NeakasaCatEntity
-
-if TYPE_CHECKING:
-    from ..data import NeakasaPayload
+from ..cats import normalize_weight_unit
+from ..entities import NeakasaCatEntity
 
 
 class NeakasaCatWeightSensor(NeakasaCatEntity, SensorEntity):
@@ -33,34 +26,16 @@ class NeakasaCatWeightSensor(NeakasaCatEntity, SensorEntity):
     @property
     def native_unit_of_measurement(self) -> str:
         """Return the latest visit unit, falling back to the profile then kg."""
-        payload: NeakasaPayload | None = self.coordinator.data
-        if payload is None:
-            return UnitOfMass.KILOGRAMS
-        device = payload.devices.get(self.iot_id)
-        if device is None:
-            return UnitOfMass.KILOGRAMS
-        stats = device.cat_stats.get(self.cat_id)
-        if stats is not None:
-            unit = normalize_weight_unit(stats.get("last_visit_weight_unit"))
-            if unit is not None:
-                return unit
-        cat = next((cat for cat in device.cats if cat.id == self.cat_id), None)
-        if cat is not None:
-            unit = normalize_weight_unit(cat.unit)
-            if unit is not None:
-                return unit
-        return UnitOfMass.KILOGRAMS
+        stats = self.stats
+        cat = self.cat
+        return (
+            (stats and normalize_weight_unit(stats.last_visit_weight_unit))
+            or (cat and normalize_weight_unit(cat.unit))
+            or UnitOfMass.KILOGRAMS
+        )
 
     @property
     def native_value(self) -> float | None:
         """Return the weight from this cat's latest visit, or ``None``."""
-        payload: NeakasaPayload | None = self.coordinator.data
-        if payload is None:
-            return None
-        device = payload.devices.get(self.iot_id)
-        if device is None:
-            return None
-        stats = device.cat_stats.get(self.cat_id)
-        if stats is None:
-            return None
-        return stats["last_visit_weight"]
+        stats = self.stats
+        return None if stats is None else stats.last_visit_weight

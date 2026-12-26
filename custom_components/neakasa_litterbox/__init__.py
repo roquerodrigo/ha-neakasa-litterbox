@@ -1,7 +1,5 @@
 """Neakasa Litterbox integration for Home Assistant."""
 
-from __future__ import annotations
-
 from datetime import timedelta
 from typing import TYPE_CHECKING, cast
 
@@ -9,31 +7,36 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
-from homeassistant.loader import async_get_loaded_integration
 
-from .activity_record_tracker import NeakasaActivityRecordTracker
-from .api import NeakasaApiClient
-from .const import DOMAIN
-from .coordinator import NeakasaDataUpdateCoordinator, scan_interval_from_options
-from .data import NeakasaData
-from .device_identity import live_identifiers
-from .exceptions import (
+from .api import (
+    NeakasaApiClient,
     NeakasaApiClientAuthenticationError,
     NeakasaApiClientError,
 )
+from .const import (
+    DEFAULT_SCAN_INTERVAL_SECONDS,
+    DEFAULT_STATISTICS_LOOKBACK_DAYS,
+    DOMAIN,
+)
+from .coordinators import NeakasaLitterBoxCoordinator
+from .devices import async_remove_stale_cat_devices, live_identifiers
+from .models import NeakasaData
 from .push import NeakasaPushClient
-from .services import async_setup_services
-from .session_store import NeakasaSessionStore
-from .stale_cat_devices import async_remove_stale_cat_devices
+from .services import async_register_set_cat_weight
+from .storage import NeakasaActivityRecordTracker, NeakasaSessionStore
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.device_registry import DeviceEntry
     from homeassistant.helpers.typing import ConfigType
 
-    from .data import NeakasaConfigData, NeakasaConfigEntry
+    from .models import (
+        NeakasaConfigData,
+        NeakasaConfigEntry,
+        NeakasaOptionsData,
+    )
 
-PLATFORMS: list[Platform] = [
+PLATFORMS: tuple[Platform, ...] = (
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.EVENT,
@@ -41,14 +44,14 @@ PLATFORMS: list[Platform] = [
     Platform.NUMBER,
     Platform.SENSOR,
     Platform.SWITCH,
-]
+)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:  # noqa: ARG001 - signature fixed by Home Assistant
     """Register the service actions, which outlive any single config entry."""
-    async_setup_services(hass)
+    async_register_set_cat_weight(hass)
     return True
 
 
@@ -58,6 +61,7 @@ async def async_setup_entry(
 ) -> bool:
     """Set up the Neakasa Litterbox integration from a config entry."""
     config = cast("NeakasaConfigData", entry.data)
+    options = cast("NeakasaOptionsData", entry.options)
     session_store = NeakasaSessionStore(
         hass,
         entry.entry_id,
@@ -83,33 +87,34 @@ async def async_setup_entry(
     except NeakasaApiClientError as exc:
         raise ConfigEntryNotReady(str(exc)) from exc
 
-    scan_interval = timedelta(
-        seconds=scan_interval_from_options(dict(entry.options)),
-    )
-    coordinator = NeakasaDataUpdateCoordinator(
+    activity_record_tracker = NeakasaActivityRecordTracker(hass, entry.entry_id)
+    await activity_record_tracker.async_load()
+    coordinator = NeakasaLitterBoxCoordinator(
         hass=hass,
-        entry=entry,
-        scan_interval=scan_interval,
+        config_entry=entry,
+        client=client,
+        scan_interval=timedelta(
+            seconds=options.get("scan_interval", DEFAULT_SCAN_INTERVAL_SECONDS),
+        ),
+        statistics_lookback=timedelta(
+            days=options.get(
+                "statistics_lookback_days", DEFAULT_STATISTICS_LOOKBACK_DAYS
+            ),
+        ),
     )
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = NeakasaData(
+        client=client,
+        coordinator=coordinator,
+        activity_record_tracker=activity_record_tracker,
+    )
+
     push = NeakasaPushClient(
         hass=hass,
         entry=entry,
         api=client,
         coordinator=coordinator,
     )
-
-    activity_record_tracker = NeakasaActivityRecordTracker(hass, entry.entry_id)
-    await activity_record_tracker.async_load()
-
-    entry.runtime_data = NeakasaData(
-        client=client,
-        coordinator=coordinator,
-        integration=async_get_loaded_integration(hass, entry.domain),
-        push=push,
-        activity_record_tracker=activity_record_tracker,
-    )
-
-    await coordinator.async_config_entry_first_refresh()
     push.async_start()
     entry.async_on_unload(push.async_stop)
     entry.async_on_unload(activity_record_tracker.async_save)

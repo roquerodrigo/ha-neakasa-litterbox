@@ -1,45 +1,30 @@
-"""Event platform for Neakasa Litterbox."""
-
-from __future__ import annotations
+"""Event platform for neakasa_litterbox."""
 
 from typing import TYPE_CHECKING
 
-from homeassistant.core import callback
+from homeassistant.const import Platform
 
+from ..entities import NeakasaEntityAdder
 from .activity import NeakasaActivityEvent
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-    from ..data import NeakasaConfigEntry, NeakasaPayload
+    from ..models import NeakasaConfigEntry
 
-
-__all__ = ["NeakasaActivityEvent"]
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,  # noqa: ARG001
+    hass: HomeAssistant,  # noqa: ARG001 -- part of the signature Home Assistant calls
     entry: NeakasaConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up event entities, dynamically tracking new devices."""
-    coordinator = entry.runtime_data.coordinator
-    known_devices: set[str] = set()
-
-    @callback
-    def _async_check_new() -> None:
-        payload: NeakasaPayload | None = coordinator.data
-        if payload is None:
-            return
-        new: list[NeakasaActivityEvent] = []
-        for snap in payload.devices.values():
-            iot_id = snap.device["iot_id"]
-            if iot_id not in known_devices:
-                known_devices.add(iot_id)
-                new.append(NeakasaActivityEvent(coordinator, iot_id))
-        if new:
-            async_add_entities(new)
-
-    entry.async_on_unload(coordinator.async_add_listener(_async_check_new))
-    _async_check_new()
+    """Set up the activity of each litter box, and of the ones to come."""
+    NeakasaEntityAdder(
+        entry,
+        Platform.EVENT,
+        async_add_entities,
+        device_entities=(NeakasaActivityEvent,),
+    ).async_start()

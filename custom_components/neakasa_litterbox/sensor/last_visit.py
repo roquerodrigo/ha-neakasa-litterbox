@@ -1,12 +1,10 @@
 """Last-visit timestamp sensor for a Neakasa litter box."""
 
-from __future__ import annotations
-
 from datetime import UTC, datetime
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 
-from ..entity import NeakasaDeviceEntity
+from ..entities import NeakasaDeviceEntity
 
 
 class NeakasaLastVisitSensor(NeakasaDeviceEntity, SensorEntity):

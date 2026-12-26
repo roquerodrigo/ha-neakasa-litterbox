@@ -1,15 +1,8 @@
 """Visits-today sensor for a specific cat on a Neakasa litter box."""
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 
-from ..entity import NeakasaCatEntity
-
-if TYPE_CHECKING:
-    from ..data import NeakasaPayload
+from ..entities import NeakasaCatEntity
 
 
 class NeakasaCatVisitsTodaySensor(NeakasaCatEntity, SensorEntity):
@@ -27,11 +20,5 @@ class NeakasaCatVisitsTodaySensor(NeakasaCatEntity, SensorEntity):
     @property
     def native_value(self) -> int | None:
         """Return the visit count for this cat since midnight."""
-        payload: NeakasaPayload | None = self.coordinator.data
-        if payload is None:
-            return None
-        device = payload.devices.get(self.iot_id)
-        if device is None:
-            return None
-        stats = device.cat_stats.get(self.cat_id)
-        return None if stats is None else stats["visits_today"]
+        stats = self.stats
+        return None if stats is None else stats.visits_today

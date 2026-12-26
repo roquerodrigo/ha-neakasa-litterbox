@@ -1,0 +1,29 @@
+"""
+Device registry identifiers for litter boxes and the cats linked to them.
+
+Each cat is a child device of the litter box it belongs to, and both share one
+identifier namespace. Matching registry entries against what the cloud still
+reports is what tells live devices from those deleted in the mobile app.
+"""
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..models import NeakasaPayload
+
+
+def cat_identifier(iot_id: str, cat_id: int) -> str:
+    """Return the device registry identifier of a cat on a litter box."""
+    return f"{iot_id}-cat-{cat_id}"
+
+
+def live_identifiers(payload: NeakasaPayload) -> frozenset[str]:
+    """Return every identifier the cloud still reports, litter boxes and cats."""
+    return frozenset(
+        identifier
+        for iot_id, snapshot in payload.devices.items()
+        for identifier in (
+            iot_id,
+            *(cat_identifier(iot_id, cat.id) for cat in snapshot.cats),
+        )
+    )

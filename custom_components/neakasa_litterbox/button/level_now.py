@@ -1,10 +1,8 @@
 """Level-now button for a Neakasa litter box."""
 
-from __future__ import annotations
-
 from homeassistant.components.button import ButtonEntity
 
-from ..entity import NeakasaDeviceEntity
+from ..entities import NeakasaDeviceEntity
 
 
 class NeakasaLevelNowButton(NeakasaDeviceEntity, ButtonEntity):
@@ -24,5 +22,5 @@ class NeakasaLevelNowButton(NeakasaDeviceEntity, ButtonEntity):
         if snap is None:
             return
         client = self.coordinator.config_entry.runtime_data.client
-        await client.async_start_level(snap.device["device_name"])
+        await client.async_start_level(snap.device.device_name)
         await self.coordinator.async_request_refresh()

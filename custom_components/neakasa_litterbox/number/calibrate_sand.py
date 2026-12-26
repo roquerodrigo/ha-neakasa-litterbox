@@ -1,12 +1,10 @@
 """Sand-calibration number entity for a Neakasa litter box."""
 
-from __future__ import annotations
-
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.const import PERCENTAGE
 from homeassistant.helpers.entity import EntityCategory
 
-from ..entity import NeakasaDeviceEntity
+from ..entities import NeakasaDeviceEntity
 
 
 class NeakasaCalibrateSandNumber(NeakasaDeviceEntity, NumberEntity):
@@ -38,5 +36,5 @@ class NeakasaCalibrateSandNumber(NeakasaDeviceEntity, NumberEntity):
         if snap is None:
             return
         client = self.coordinator.config_entry.runtime_data.client
-        await client.async_calibrate_sand(snap.device["device_name"], int(value))
+        await client.async_calibrate_sand(snap.device.device_name, int(value))
         self.apply_optimistic_status({"sand_percent": int(value)})

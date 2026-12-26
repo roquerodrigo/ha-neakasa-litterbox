@@ -1,0 +1,40 @@
+from datetime import timedelta
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.data_entry_flow import FlowResultType
+
+
+async def test_the_form_starts_with_the_defaults(hass, loaded_entry):
+    result = await hass.config_entries.options.async_init(loaded_entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["data_schema"]({}) == {
+        "scan_interval": 600,
+        "statistics_lookback_days": 7,
+    }
+
+
+async def test_the_form_starts_with_what_was_saved(hass, config_entry, cloud):
+    hass.config_entries.async_update_entry(
+        config_entry, options={"scan_interval": 180.0, "statistics_lookback_days": 30.0}
+    )
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    assert result["data_schema"]({}) == {
+        "scan_interval": 180,
+        "statistics_lookback_days": 30,
+    }
+
+
+async def test_new_options_are_applied(hass, loaded_entry, cloud, freezer):
+    flow = await hass.config_entries.options.async_init(loaded_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"scan_interval": 60.0, "statistics_lookback_days": 14.0}
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert loaded_entry.options == {"scan_interval": 60, "statistics_lookback_days": 14}
+    assert loaded_entry.state is ConfigEntryState.LOADED
+    coordinator = loaded_entry.runtime_data.coordinator
+    assert coordinator.update_interval == timedelta(seconds=60)
+    [*_, window] = [payload for name, payload in cloud.payloads if name == "records"]
+    assert int(window["end_time"]) - int(window["start_time"]) == 14 * 86400

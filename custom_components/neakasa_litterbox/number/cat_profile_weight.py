@@ -1,17 +1,15 @@
 """Profile weight number entity for a cat linked to a Neakasa litter box."""
 
-from __future__ import annotations
-
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.const import UnitOfMass
 from homeassistant.helpers.entity import EntityCategory
 
-from ..cat_profile_weight import (
+from ..cats import (
     async_save_cat_weight,
     cat_weight_unit,
     normalize_weight_unit,
 )
-from ..entity import NeakasaCatEntity
+from ..entities import NeakasaCatEntity
 
 
 class NeakasaCatProfileWeightNumber(NeakasaCatEntity, NumberEntity):
