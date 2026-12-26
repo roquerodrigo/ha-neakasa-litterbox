@@ -1,11 +1,16 @@
 from datetime import timedelta
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
+import yaml
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE, STATE_UNKNOWN
-from pytest_homeassistant.common import async_capture_events
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import async_capture_events, async_mock_service
 
 from ..cloud import DEVICE_NAME, DEVICES, IOT_ID, OFFLINE, record
 
+README = Path("README.md").read_text(encoding="utf-8")
 ACTIVITY = "event.neakasa_m1_activity"
 CLEANING = {"type": 2, "cat_id": 0, "weight": 20, "unit": ""}
 LEVELING = {"type": 3, "cat_id": 0, "weight": 0, "unit": ""}
@@ -133,3 +138,53 @@ async def test_removing_the_entry_deletes_the_file(
     await hass.config_entries.async_remove(loaded_entry.entry_id)
     await hass.async_block_till_done()
     assert key not in hass_storage
+
+
+@pytest.fixture
+async def notifications(hass, loaded_entry) -> list:
+    """Run the first example automation of the README."""
+    example = README.split("### Example automations")[1].split("```")[1]
+    calls = async_mock_service(hass, "notify", "notify")
+    automation = {"alias": "Example", **yaml.safe_load(example.removeprefix("yaml"))}
+    # Home Assistant would copy its blueprints to the configuration folder.
+    with patch(
+        "homeassistant.components.blueprint.models.DomainBlueprints.async_populate"
+    ):
+        assert await async_setup_component(
+            hass, "automation", {"automation": automation}
+        )
+    await hass.async_block_till_done()
+    return calls
+
+
+async def test_the_example_notifies_each_visit_once(poll_with, notifications):
+    await poll_with(_record(2), _record(3))
+    assert [call.data["message"].strip() for call in notifications] == [
+        "Whiskers used the litter box (4.1 kg)."
+    ] * 2
+
+
+@pytest.mark.parametrize("new_records", [[], [_record(3)]])
+async def test_the_example_is_quiet_about_a_recovery(
+    cloud, poll, poll_with, notifications, new_records
+):
+    """An entity that is available again shows the last visit again."""
+    await poll_with(_record(2))
+    notifications.clear()
+    cloud.fail(DEVICES, OFFLINE)
+    await poll(2)
+    cloud.recover()
+    await poll_with(_record(2), *new_records)
+    assert len(notifications) == len(new_records)
+
+
+@pytest.mark.parametrize("new_records", [[], [_record(3), _record(4)]])
+async def test_the_example_is_quiet_about_a_reload(
+    hass, cloud, loaded_entry, poll_with, notifications, new_records
+):
+    await poll_with(_record(2))
+    notifications.clear()
+    cloud.records[DEVICE_NAME] = [_record(2), *new_records]
+    await hass.config_entries.async_reload(loaded_entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(notifications) == len(new_records)
