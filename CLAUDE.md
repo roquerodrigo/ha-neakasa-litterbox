@@ -26,21 +26,19 @@ uv run ruff format . && uv run ruff check . --fix && uv run mypy custom_componen
 
 Both gates mirror CI (`.github/workflows/ci.yml`). Skip this only when the change literally cannot affect lint or tests (e.g., README-only edits).
 
-## Bumping the Home Assistant version
+## Home Assistant version
 
-The Home Assistant version is pinned in three places and **must be updated together**, otherwise CI, HACS and the test harness drift apart:
+The repository always runs on the **latest stable** Home Assistant. Check PyPI and bump before any other change. The version is written in three places that must be equal, and `tests/test_versions.py` fails when they are not:
 
-1. `pyproject.toml` — `homeassistant==<X.Y.Z>` in `[dependency-groups] dev` (runtime/CI lint + mypy).
-2. `hacs.json` — `"homeassistant": "<X.Y.Z>"` (minimum HA core enforced by HACS).
-3. `pyproject.toml` — `pytest-homeassistant-custom-component==<matching release>` in `[dependency-groups] dev` (the test harness ships its own pinned `homeassistant`; the two pins must come from the same HA release, otherwise lint and tests resolve different cores).
+1. `pyproject.toml` `[dependency-groups] dev`: `homeassistant==<X.Y.Z>`.
+2. The same group: `pytest-homeassistant[bluetooth]==<X.Y.Z>`. Home Assistant publishes the harness with its own version number. The `bluetooth` extra pins `habluetooth`, which the harness patches: without it, a new lock resolves an incompatible release and every test fails.
+3. `hacs.json`: `"homeassistant": "<X.Y.Z>"`, the minimum HACS enforces.
 
-Verify the pairing on PyPI before committing: the `requires_dist` of `pytest-homeassistant-custom-component` must list the same `homeassistant==<X.Y.Z>` you pinned in `pyproject.toml`.
-
-`pytest`, `pytest-asyncio` and `pytest-cov` are not pinned directly: the harness pins them, so they move with it. Dependabot ignores both `homeassistant` and the harness.
+`pytest` and `pytest-asyncio` are not pinned directly, because the harness pins them; `pytest-cov` is, because it does not.
 
 ## Bumping `neakasa-litterbox-sdk`
 
-This integration is a thin wrapper around the [`neakasa-litterbox-sdk`](https://pypi.org/project/neakasa-litterbox-sdk/) PyPI package (companion repo `neakasa-litterbox-sdk`). The pin lives in two places that **must move together**, same failure mode as the HA version above:
+This integration is a thin wrapper around the [`neakasa-litterbox-sdk`](https://pypi.org/project/neakasa-litterbox-sdk/) PyPI package (companion repo `neakasa-litterbox-sdk`). The pin lives in two places that **must move together**, as the HA version above does:
 
 1. `custom_components/neakasa_litterbox/manifest.json` — `requirements: ["neakasa-litterbox-sdk==<X.Y.Z>"]` (what HA installs at runtime).
 2. `pyproject.toml` — `neakasa-litterbox-sdk==<X.Y.Z>` in `[dependency-groups] dev` (what lint/mypy/pytest resolve against).

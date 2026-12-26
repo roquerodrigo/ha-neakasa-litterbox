@@ -6,7 +6,7 @@ import pytest
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNKNOWN
 from homeassistant.helpers import entity_registry as er
 from neakasa_litterbox_sdk import RecordType, ToiletRecord
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_capture_events,
 )
@@ -175,7 +175,7 @@ async def test_reload_does_not_fire_reported_records_again(
 
 
 async def test_activity_during_downtime_fires_on_startup(
-    hass, hass_storage, mock_api_client, enable_custom_integrations, sample_device
+    hass, hass_storage, mock_api_client, sample_device
 ):
     entry = MockConfigEntry(
         domain=DOMAIN,

@@ -11,7 +11,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service import async_get_all_descriptions
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.neakasa_litterbox.const import DOMAIN
 
@@ -200,7 +200,7 @@ def stored_session(hass_storage):
 
 
 @pytest.fixture
-async def existing_entry(hass, stored_session, freezer, enable_custom_integrations):
+async def existing_entry(hass, stored_session, freezer):
     freezer.move_to("2023-11-14 23:00:00+00:00")
     cloud = FakeCloud()
     cloud.resume(stored_session)

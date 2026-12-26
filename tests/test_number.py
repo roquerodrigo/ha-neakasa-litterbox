@@ -132,12 +132,11 @@ async def test_profile_weight_reports_the_profile(hass, setup_integration):
 async def test_profile_weight_follows_the_profile_unit(
     hass,
     mock_api_client,
-    enable_custom_integrations,
     sample_cat,
     profile_unit,
     expected,
 ):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.neakasa_litterbox.const import DOMAIN
 

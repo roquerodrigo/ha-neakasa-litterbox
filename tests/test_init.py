@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     mock_device_registry,
 )
@@ -51,7 +51,7 @@ async def test_setup_entry_nests_cat_device_under_litter_box(
 
 
 async def test_setup_entry_converts_cat_device_linked_through_via_device(
-    hass, mock_api_client, enable_custom_integrations, sample_device, sample_cat
+    hass, mock_api_client, sample_device, sample_cat
 ):
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -170,9 +170,7 @@ async def test_scan_interval_defaults_to_const(setup_integration):
     )
 
 
-async def test_scan_interval_picks_up_options(
-    hass, mock_api_client, enable_custom_integrations
-):
+async def test_scan_interval_picks_up_options(hass, mock_api_client):
     from homeassistant.const import CONF_SCAN_INTERVAL
 
     entry = MockConfigEntry(
@@ -306,7 +304,7 @@ async def test_remove_device_allows_unloaded_entry(hass, setup_integration):
     assert await async_remove_config_entry_device(hass, setup_integration, device)
 
 
-async def test_setup_entry_translates_auth_error(hass, enable_custom_integrations):
+async def test_setup_entry_translates_auth_error(hass):
     with patch("custom_components.neakasa_litterbox.NeakasaApiClient") as mock_class:
         mock_class.return_value.async_login = AsyncMock(
             side_effect=NeakasaApiClientAuthenticationError("bad")
@@ -324,9 +322,7 @@ async def test_setup_entry_translates_auth_error(hass, enable_custom_integration
     mock_class.return_value.async_close.assert_awaited_once()
 
 
-async def test_setup_entry_translates_communication_error(
-    hass, enable_custom_integrations
-):
+async def test_setup_entry_translates_communication_error(hass):
     with patch("custom_components.neakasa_litterbox.NeakasaApiClient") as mock_class:
         mock_class.return_value.async_login = AsyncMock(
             side_effect=NeakasaApiClientCommunicationError("down")
@@ -345,7 +341,7 @@ async def test_setup_entry_translates_communication_error(
 
 
 async def test_setup_entry_closes_client_when_first_refresh_fails(
-    hass, mock_api_client, enable_custom_integrations
+    hass, mock_api_client
 ):
     mock_api_client.async_list_devices = AsyncMock(
         side_effect=NeakasaApiClientCommunicationError("down")
@@ -381,7 +377,7 @@ def _stored_session(hass_storage, entry_id, session, username="u@x"):
 
 
 async def test_setup_resumes_the_stored_session(
-    hass, hass_storage, mock_api_client, enable_custom_integrations, sample_session
+    hass, hass_storage, mock_api_client, sample_session
 ):
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -400,7 +396,7 @@ async def test_setup_resumes_the_stored_session(
 
 
 async def test_setup_signs_in_afresh_with_session_of_another_account(
-    hass, hass_storage, mock_api_client, enable_custom_integrations, sample_session
+    hass, hass_storage, mock_api_client, sample_session
 ):
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -434,7 +430,7 @@ async def test_session_reported_by_the_client_is_kept_for_the_next_setup(
 
 
 async def test_removing_the_entry_deletes_the_session_file(
-    hass, hass_storage, mock_api_client, enable_custom_integrations, sample_session
+    hass, hass_storage, mock_api_client, sample_session
 ):
     entry = MockConfigEntry(
         domain=DOMAIN,

@@ -3,7 +3,7 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.neakasa_litterbox.const import DOMAIN
 from custom_components.neakasa_litterbox.session_store import NeakasaSessionStore

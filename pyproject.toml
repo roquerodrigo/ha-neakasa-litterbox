@@ -14,10 +14,11 @@ package = false
 
 [dependency-groups]
 dev = [
-    "homeassistant==2026.10.4",
+    "homeassistant==2026.12.3",
     "neakasa-litterbox-sdk==0.2.5",
     "pre-commit==4.7.0",
-    "pytest-homeassistant-custom-component==0.13.375",
+    "pytest-cov==7.1.0",
+    "pytest-homeassistant[bluetooth]==2026.12.3",
 ]
 lint = [
     "ruff==0.17.8",
@@ -26,9 +27,13 @@ lint = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = [
+    # Home Assistant installs its httpx alias before respx may be imported.
+    "-p",
+    "no:respx",
     "--cov=custom_components/neakasa_litterbox",
     "--cov-report=term-missing",
     "--cov-fail-under=90",
