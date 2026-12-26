@@ -3,6 +3,9 @@ from datetime import timedelta
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 
+from ..cloud import CONNECTIONS_PER_SETUP, POLL
+from ..conftest import settle
+
 
 async def test_the_form_starts_with_the_defaults(hass, loaded_entry):
     result = await hass.config_entries.options.async_init(loaded_entry.entry_id)
@@ -25,13 +28,15 @@ async def test_the_form_starts_with_what_was_saved(hass, config_entry, cloud):
     }
 
 
-async def test_new_options_are_applied(hass, loaded_entry, cloud, freezer):
+async def test_new_options_reload_the_entry_once(hass, loaded_entry, cloud):
     flow = await hass.config_entries.options.async_init(loaded_entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         flow["flow_id"], {"scan_interval": 60.0, "statistics_lookback_days": 14.0}
     )
     await hass.async_block_till_done()
+    await settle()
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert cloud.counted() == POLL | CONNECTIONS_PER_SETUP
     assert loaded_entry.options == {"scan_interval": 60, "statistics_lookback_days": 14}
     assert loaded_entry.state is ConfigEntryState.LOADED
     coordinator = loaded_entry.runtime_data.coordinator

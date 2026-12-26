@@ -8,6 +8,11 @@
                     "username": "Email",
                     "password": "Password",
                     "region": "Region"
+                },
+                "data_description": {
+                    "username": "The email you use in the Neakasa app.",
+                    "password": "The password of that account.",
+                    "region": "The region of the account. An account only exists in the one it was created in."
                 }
             },
             "reauth_confirm": {
@@ -17,6 +22,11 @@
                     "username": "Email",
                     "password": "Password",
                     "region": "Region"
+                },
+                "data_description": {
+                    "username": "The email you use in the Neakasa app.",
+                    "password": "The password of that account.",
+                    "region": "The region of the account. An account only exists in the one it was created in."
                 }
             },
             "reconfigure": {
@@ -26,6 +36,11 @@
                     "username": "Email",
                     "password": "Password",
                     "region": "Region"
+                },
+                "data_description": {
+                    "username": "The email you use in the Neakasa app.",
+                    "password": "The password of that account.",
+                    "region": "The region of the account. An account only exists in the one it was created in."
                 }
             }
         },
@@ -49,6 +64,10 @@
                 "data": {
                     "scan_interval": "Polling interval (seconds)",
                     "statistics_lookback_days": "Statistics lookback (days)"
+                },
+                "data_description": {
+                    "scan_interval": "How often everything is read from the cloud, including the visits. The changes the litter box reports arrive at once.",
+                    "statistics_lookback_days": "How many days of the visit history are read, from 1 to 30."
                 }
             }
         }
