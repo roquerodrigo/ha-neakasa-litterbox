@@ -158,8 +158,8 @@
         "not_a_cat": {
             "message": "{device_name} no es un gato registrado en la nube de Neakasa."
         },
-        "set_cat_weight_failed": {
-            "message": "Error al guardar el peso de {cat_name}: {error}"
+        "command_failed": {
+            "message": "No se pudo enviar el comando a la nube de Neakasa: {error}"
         }
     }
 }

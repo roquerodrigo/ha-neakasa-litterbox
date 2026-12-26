@@ -24,19 +24,18 @@ class NeakasaChildLockSwitch(NeakasaDeviceEntity, SwitchEntity):
         snap = self.snapshot
         return None if snap is None else snap.status.child_lock
 
-    async def _set(self, *, enabled: bool) -> None:
-        """Push the new state and optimistically reflect it locally."""
-        snap = self.snapshot
-        if snap is None:
-            return
-        client = self.coordinator.config_entry.runtime_data.client
-        await client.async_set_child_lock(snap.device.device_name, enabled=enabled)
-        self.apply_optimistic_status({"child_lock": enabled})
-
     async def async_turn_on(self, **_kwargs: object) -> None:
         """Engage the child lock."""
-        await self._set(enabled=True)
+        await self._async_set(enabled=True)
 
     async def async_turn_off(self, **_kwargs: object) -> None:
         """Release the child lock."""
-        await self._set(enabled=False)
+        await self._async_set(enabled=False)
+
+    async def _async_set(self, *, enabled: bool) -> None:
+        """Send the new state and show it."""
+        client = self.coordinator.config_entry.runtime_data.client
+        await self.async_change_status(
+            client.async_set_child_lock(self.device_name, enabled=enabled),
+            {"child_lock": enabled},
+        )

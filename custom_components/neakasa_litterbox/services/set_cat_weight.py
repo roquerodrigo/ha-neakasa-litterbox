@@ -15,10 +15,9 @@ from ..devices import cat_identifier
 
 if TYPE_CHECKING:
     from homeassistant.helpers.device_registry import AnyDeviceEntry
-    from neakasa_litterbox_sdk import Cat
 
     from ..cats import CatWeightUnit
-    from ..models import NeakasaConfigEntry, NeakasaDeviceSnapshot
+    from ..models import NeakasaConfigEntry
 
 SERVICE_SET_CAT_WEIGHT = "set_cat_weight"
 
@@ -40,15 +39,15 @@ SET_CAT_WEIGHT_SCHEMA = probatio.Schema(
 def _find_cat(
     entry: NeakasaConfigEntry,
     device: AnyDeviceEntry,
-) -> tuple[NeakasaDeviceSnapshot, Cat]:
-    """Return the litter box and cat profile a cat device stands for."""
+) -> tuple[str, int]:
+    """Return the name of the litter box and the id of the cat of a device."""
     identifiers = {
         identifier for domain, identifier in device.identifiers if domain == DOMAIN
     }
     for iot_id, snapshot in entry.runtime_data.coordinator.data.devices.items():
         for cat in snapshot.cats:
             if cat_identifier(iot_id, cat.id) in identifiers:
-                return snapshot, cat
+                return snapshot.device.device_name, cat.id
     raise ServiceValidationError(
         translation_domain=DOMAIN,
         translation_key="not_a_cat",
@@ -66,11 +65,11 @@ async def _async_set_cat_weight(call: ServiceCall) -> None:
         call.data[ATTR_DEVICE_ID],
     )
     entry = cast("NeakasaConfigEntry", entry)
-    snapshot, cat = _find_cat(entry, device)
+    device_name, cat_id = _find_cat(entry, device)
     await async_save_cat_weight(
         entry,
-        snapshot,
-        cat,
+        device_name,
+        cat_id,
         call.data[ATTR_WEIGHT],
         cast("CatWeightUnit", call.data[ATTR_UNIT]),
     )

@@ -2,6 +2,7 @@
 
 from homeassistant.components.button import ButtonEntity
 
+from ..coordinators import async_run_command
 from ..entities import NeakasaDeviceEntity
 
 
@@ -18,9 +19,7 @@ class NeakasaLevelNowButton(NeakasaDeviceEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """Start a sand-levelling cycle."""
-        snap = self.snapshot
-        if snap is None:
-            return
         client = self.coordinator.config_entry.runtime_data.client
-        await client.async_start_level(snap.device.device_name)
-        await self.coordinator.async_request_refresh()
+        await async_run_command(
+            self.coordinator, client.async_start_level(self.device_name)
+        )

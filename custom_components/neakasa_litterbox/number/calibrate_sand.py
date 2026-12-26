@@ -32,9 +32,9 @@ class NeakasaCalibrateSandNumber(NeakasaDeviceEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Submit the new calibration percentage."""
-        snap = self.snapshot
-        if snap is None:
-            return
         client = self.coordinator.config_entry.runtime_data.client
-        await client.async_calibrate_sand(snap.device.device_name, int(value))
-        self.apply_optimistic_status({"sand_percent": int(value)})
+        percent = int(value)
+        await self.async_change_status(
+            client.async_calibrate_sand(self.device_name, percent),
+            {"sand_percent": percent},
+        )

@@ -45,14 +45,10 @@ class NeakasaCatProfileWeightNumber(NeakasaCatEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Save the new weight to the cat's profile."""
-        snapshot = self.snapshot
-        cat = self.cat
-        if snapshot is None or cat is None:
-            return
         await async_save_cat_weight(
             self.coordinator.config_entry,
-            snapshot,
-            cat,
+            self.device_name,
+            self.cat_id,
             round(value, 2),
             cat_weight_unit(self.native_unit_of_measurement),
         )

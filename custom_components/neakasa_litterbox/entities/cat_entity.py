@@ -32,11 +32,17 @@ class NeakasaCatEntity(CoordinatorEntity[NeakasaLitterBoxCoordinator]):
         super().__init__(coordinator)
         self._iot_id = iot_id
         self._cat_id = cat_id
+        self._device_name = coordinator.data.devices[iot_id].device.device_name
 
     @property
     def iot_id(self) -> str:
         """Return the id the cloud gave the litter box."""
         return self._iot_id
+
+    @property
+    def device_name(self) -> str:
+        """Return the name the requests to the cloud use for the litter box."""
+        return self._device_name
 
     @property
     def cat_id(self) -> int:
