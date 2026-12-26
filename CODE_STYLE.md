@@ -1,9 +1,9 @@
 # Code Style Guide
 
-Style conventions for the `ha-neakasa-litterbox` project. Run
-`uv run ruff format .`, `uv run ruff check . --fix` and
-`uv run mypy custom_components/neakasa_litterbox` before committing — they must
-exit cleanly. `uv run pytest` (with the 90 % coverage gate) follows.
+Style conventions for the `ha-neakasa-litterbox` project. Before committing,
+run `uv run ruff format --check .`, `uv run ruff check .` and
+`uv run mypy` — all must exit cleanly.
+`uv run pytest` (with the 90 % coverage gate) follows.
 
 **Always read this file before adding or restructuring code.**
 
@@ -38,64 +38,92 @@ PR that satisfies (or removes) a rule.
 
 ## File organization
 
-- **One top-level class per file.** Multiple semantically related classes (e.g.
-  exception families, sensor entities for one platform) get grouped into a
-  package directory with one class per submodule and an `__init__.py`
-  re-exporting the public symbols.
-  - Example: `exceptions/` contains `api_client_error.py`,
-    `api_client_communication_error.py`, `api_client_authentication_error.py`,
-    plus `__init__.py`.
-- **TypedDicts and `type` aliases do not count as "classes"** for this rule —
-  they live alongside related code (typically in the `data/` package) and
-  don't need their own file.
-- **Helper functions** may live in the same file as the single class that uses
-  them (e.g. `_translate_errors` in `api.py`).
-- **`__init__.py` of the integration package** wires `async_setup` (service
-  actions only, from `services.py`), `async_setup_entry`, `async_unload_entry`,
-  `async_reload_entry` and the entry/device removal hooks, and nothing else.
+- **The root of the integration holds only the modules Home Assistant looks up
+  by name** (`__init__.py`, `config_flow.py`, `diagnostics.py`), plus `const.py`.
+  Everything else lives in a package named after its concept:
+
+  | Package | Holds |
+  |---|---|
+  | `api/` | `client.py`, over the SDK, and `exceptions/` |
+  | `cats/` | the units of weight and how the weight of a profile is saved |
+  | `coordinators/` | the coordinator, `command.py`, which every entity and action sends its commands through, and `setup_retry.py`, the pause after a setup that signed in and failed |
+  | `devices/` | the identifiers of the devices and the removal of the ones of deleted cats |
+  | `entities/` | the base entities and `entity_adder.py`, which every platform uses |
+  | `flows/` | the options flow and the form schema of the credentials |
+  | `models/` | the data types, grouped by subject (`config/`, `diagnostics/`, `litter_box/`) |
+  | `push/` | the supervisor of the push stream |
+  | `services/` | one handler per action |
+  | `statistics/` | the totals calculated from the activity history |
+  | `storage/` | one `Store` per file |
+  | `binary_sensor/`, `button/`, `event/`, `image/`, `number/`, `sensor/`, `switch/` | one entity per file, and `__init__.py` with `PARALLEL_UPDATES` and `async_setup_entry` |
+
+- **One top-level class per file, with no exceptions**: entities, models,
+  TypedDicts, enums and exceptions. A platform is a package even with a single
+  entity.
+- Group by concept, then by kind. Split a package that starts to mix two
+  subjects, and do not repeat its name in the files inside it.
+- A package re-exports in `__init__.py` what the outside uses.
+- A helper function lives in the file of the class that uses it, or in a file
+  named after what it does. `type` aliases live next to the model they
+  describe; the JSON ones are in `models/json_types.py`.
+- **`__init__.py` of the integration package** wires `async_setup` (action
+  registration), `async_setup_entry`, `async_unload_entry`, the entry and device
+  removal hooks and nothing else.
+
+## Models
+
+- A model is a **clean value**: `@dataclass(frozen=True, slots=True)` with
+  fields, and at most properties that only read them.
+- No conversion inside it (`from_api`, `to_dict`), no I/O and no Home Assistant.
+  The SDK parses the answers of the cloud into its own frozen dataclasses
+  (`DeviceStatus`, `Cat`, `ToiletRecord`), which the models hold as they are, and
+  `statistics/snapshot.py` calculates the rest. A missing value is `None`, never
+  0 or an empty string.
+- `TypedDict` only for what really is JSON: the entry data, the options, the
+  diagnostics, the stored session and the attributes of an event.
 
 ## Entities: one class per entity
 
 - **One class per entity.** Every entity gets its own dedicated class — never
   share a generic class parameterized by an `EntityDescription` subclass with
   callable fields like `value_fn` or `action_fn`. Encode the entity's behaviour
-  directly in its class via `@property` and class-level `_attr_*` constants
-  (or a plain `EntityDescription` instance assigned at the class level).
+  directly in its class via `@property` and class-level `_attr_*` constants.
   - Don't write an `<DOMAIN><Platform>Description` subclass with a
     `value_fn` / `action_fn` field.
-  - Do write `<DOMAIN><Name><Platform>` (e.g. `NeakasaStatusSensor`,
-    `NeakasaCancelButton`, `NeakasaDoorBinarySensor`).
+  - Do write `<DOMAIN><Name><Platform>` (e.g. `NeakasaSandPercentSensor`,
+    `NeakasaCleanNowButton`, `NeakasaBucketFullBinarySensor`).
 - The reason: each entity is a discrete contract; mixing them through a
   generic class hides the contract behind indirection and discourages per-entity
   refinement (icons, state attributes, custom logic).
+- **Everything that describes an entity is declared in its class**, the icon
+  included: `_attr_icon` when it is fixed, an `icon` property when it follows
+  the state. Only names and state labels live elsewhere, in `translations/`,
+  because each language has its own. `icons.json` holds only the icon of the
+  action, which Home Assistant reads from there.
 
 ## Naming
 
-- Public classes are prefixed with `Neakasa` (rename to
-  `<YourDomain>` when forking).
+- Public classes are prefixed with `Neakasa`.
 - Concrete platform entities end with the entity type:
-  `NeakasaSensor`, `NeakasaBinarySensor`,
-  `NeakasaSwitch`.
+  `NeakasaSandPercentSensor`, `NeakasaNeedsCleaningBinarySensor`,
+  `NeakasaChildLockSwitch`.
 - Exception classes end with `Error`: `NeakasaApiClientError`,
   `…CommunicationError`, `…AuthenticationError`.
 - Private attributes / functions are prefixed with `_`.
 
 ## Typing
 
-**Strict typing. No generics, no `Any`.** Mypy enforces this.
+**Strict typing. No generics, no `Any`.** Mypy (`uv run mypy`) enforces this.
 
 Banned: `typing.Any`, `object` as a value type, bare `dict` / `list` / `tuple` /
 `set`, `dict[str, Any]`, `Mapping[str, Any]`.
 
 Required:
 
-- `TypedDict` for known dict / JSON shapes (see the `data` module for the
-  canonical examples: `NeakasaConfigData`, `NeakasaOptionsData`,
-  `NeakasaDeviceInfo`, `NeakasaDiagnosticsPayload`).
-- `@dataclass` for structured records (`NeakasaData`,
-  `NeakasaDeviceSnapshot`, `NeakasaPayload`).
+- Frozen dataclasses for the models and `TypedDict` for persisted JSON (see
+  "Models").
 - Named `type` aliases for recursive / shared shapes — `JsonPrimitive`,
-  `JsonValue`, `JsonObject` in the `data` module.
+  `JsonValue`, `JsonObject` in `models/json_types.py`.
 - `frozenset[str]` / `tuple[str, ...]` for fixed string collections.
 - `cast("TypedDictName", value)` at HA framework boundaries that hand us a
   permissive type (e.g. `entry.data` is `MappingProxyType[str, Any]`).
@@ -107,32 +135,24 @@ with a one-line comment explaining the deliberate narrowing — see
 
 ## Properties and `__init__`
 
-- **Always prefer `@property`** over assigning `_attr_*` values in `__init__`.
-  Properties are computed lazily from backing fields stored on the parent class
-  (e.g. `self.coordinator`, `self.entity_description`).
+- **A fixed value is an `_attr_*` constant of the class; a value that can change
+  is a `@property`.** `translation_key`, `icon`, `device_class`, units and `options` are
+  constants. `unique_id`, `device_info`, `available` and the state are
+  properties. `sensor/sand_percent.py` is the example.
+- **Never assign `_attr_*` in `__init__` or in a method.** State the entity owns
+  itself is a private field read by a property.
 - When the body of `__init__` would only call `super().__init__(...)`, omit
   `__init__` entirely and let Python inherit the parent.
-- Class-level constants like `_attr_attribution = ATTRIBUTION` and
-  `_attr_has_entity_name = True` are fine — they don't depend on instance
-  state.
 
 ## Imports
 
-- Always start every module with `from __future__ import annotations` so type
-  hints become lazy strings and the runtime cost of `if TYPE_CHECKING` imports
-  is zero.
-- Same-package relative imports (`from .module import …`) are the default.
-- Move type-only imports into a `TYPE_CHECKING` block (Ruff `TC001`/`TC003`):
-
-  ```python
-  from __future__ import annotations
-  from typing import TYPE_CHECKING
-
-  if TYPE_CHECKING:
-      from collections.abc import Mapping
-      from .data import NeakasaConfigData
-  ```
-
+- No `from __future__ import annotations`. Python 3.14 evaluates annotations
+  only when they are read, so a name imported under `TYPE_CHECKING` needs no
+  quotes. Quotes remain in `cast("Name", value)` and in the brackets of a base
+  class.
+- Relative imports (`from .module import …`, `from ..models import …`) are the
+  convention, and `TID252` is ignored for the whole project.
+- Move type-only imports into a `TYPE_CHECKING` block (Ruff `TC001`/`TC003`).
 - `noqa` comments are reserved for unavoidable framework constraints (e.g.
   `# noqa: ARG001` for HA-framework callback parameters that must exist but go
   unused). Document the reason inline if non-obvious. Never silence to "make
@@ -172,11 +192,13 @@ with a one-line comment explaining the deliberate narrowing — see
 
 - Levels:
   - `debug` — successful fetch summaries, every-poll diagnostics.
-  - `info` — one-shot lifecycle (setup complete, reauth flow started).
+  - `info` — one-shot lifecycle (the push stream is back, a device was removed).
   - `warning` — recoverable failures (transient API error, falling back).
   - `error` / `exception` — unrecoverable in current cycle; pair `exception`
     with caught exceptions inside `except` blocks for full tracebacks.
-- Never log secrets (`token`, `password`, `key`, full headers). The
+- Never log secrets (`token`, `password`, `key`, full headers), nor what the
+  diagnostics redact: the email, the ids of the litter boxes and the names of the
+  cats. The
   `Coordinator → UpdateFailed` mapping should swallow the original exception's
   string form when it could expose them.
 
@@ -184,61 +206,69 @@ with a one-line comment explaining the deliberate narrowing — see
 
 - Format: `"Failed to <verb> <object>: <cause>"` where `<cause>` is the
   exception or a short reason. Keep them short and grep-able.
-- Pre-validate inputs before the network call so user-facing errors point at
-  the bad input, not a downstream traceback (`config_flow._validate` rejects
-  malformed credentials before contacting the API).
-- Custom exceptions get the same hierarchy:
-  `NeakasaApiClientError` (base) → `…CommunicationError` (timeout,
-  connection, DNS) and `…AuthenticationError` (401/403). Wrap raw upstream
-  errors at the API client boundary; everything above only catches the
-  custom hierarchy.
+- `NeakasaApiClientError` is the base of every error of the client:
+
+  | Error | Means |
+  |---|---|
+  | `…CommunicationError` | no answer, or the gateway gave up waiting for its backend |
+  | `…DeviceBusyError` | the box is in the middle of a cycle and does not tell its status |
+  | `…SessionRejectedError` | the session of a request was rejected, which says nothing of the password |
+  | `…SignInFailedError` | a sign-in was attempted and left no usable session, for a fault of the cloud |
+  | `…AuthenticationError` | the cloud refused the email and the password; only this one opens a reauthentication |
+
+- The client wraps the errors of the SDK, the `ValueError` of an answer that is
+  not JSON included; nothing above it catches one of the SDK.
+- What reaches the user is translated: `ConfigEntryAuthFailed`,
+  `ConfigEntryNotReady`, `UpdateFailed` and `HomeAssistantError` always carry a
+  `translation_key`.
 
 ## Coordinator and runtime data
 
 - All API state flows through `entry.runtime_data: NeakasaData`
-  (`data/runtime.py`). Never store integration state in `hass.data` — `runtime_data` is
-  auto-discarded on unload, the legacy `hass.data[DOMAIN][entry_id]` pattern is
-  not.
-- The coordinator is typed as `DataUpdateCoordinator[NeakasaPayload]`.
-  `_async_update_data` returns the typed payload.
-- Use `await coordinator.async_config_entry_first_refresh()` during
-  `async_setup_entry` (not `async_refresh()`) — a failed first refresh raises
-  `ConfigEntryNotReady` and HA retries with backoff automatically.
-- Pass `always_update=False` to the coordinator when the payload TypedDict
-  compares cleanly with `__eq__`; HA then skips listener callbacks and state
-  writes when the data hasn't changed.
-- Use `self.async_contexts()` inside `_async_update_data` to scope API work to
-  the entities currently subscribed — disabled entities shouldn't drive
-  network calls.
+  (`models/runtime_data.py`), assigned complete after the first refresh. Never
+  store integration state in `hass.data`.
+- `NeakasaLitterBoxCoordinator` is a `DataUpdateCoordinator["NeakasaPayload"]`
+  with `always_update=False`: the payload is made of frozen dataclasses, so Home
+  Assistant skips the listeners when nothing changed.
+- Never call `async_set_updated_data`: it starts the polling interval again and
+  marks the last poll as good. What is known between two polls goes through
+  `async_update_status`.
 - Error mapping inside `_async_update_data`:
-  - Communication errors → `raise UpdateFailed("Failed to …: %s" % err)`. Pass
-    `retry_after=<seconds>` when the upstream signals an explicit backoff (e.g.
-    HTTP 429 `Retry-After`).
-  - Authentication errors → one silent sign-in with the stored credentials
-    first; `raise ConfigEntryAuthFailed(...)` only when that sign-in is
-    refused — HA starts the `SOURCE_REAUTH` flow. A rejection that persists
-    after a successful sign-in is a cloud fault → `UpdateFailed`.
-  - Never let raw upstream exception strings reach `UpdateFailed` when they
-    could carry tokens; convert to a sanitized message at the API client.
+  - A failure serves the last known data. When the poll before it failed too, it
+    raises `UpdateFailedUnreachable` for a
+    `…CommunicationError`, which Home Assistant logs as information, and
+    `UpdateFailed` for the rest.
+  - `…AuthenticationError` → `ConfigEntryAuthFailed`, at once.
+- A poll signs in at most once. Read "Sign-ins" in `CLAUDE.md` before changing
+  anything about it.
+
+## Commands
+
+Every command goes through `async_run_command`, from the base entity
+(`async_change_status`) when what it changes is known, so the failure is
+translated and the state is read again when that can help.
 
 ## Config / options / diagnostics
 
 - `config_flow.py` carries `user`, `reauth`, `reauth_confirm` and `reconfigure`
-  steps, all sharing one `_validate` helper and one `_credentials_schema`
-  builder.
-- `options_flow.py` holds the single `NeakasaOptionsFlow`
-  class. New options keys go into the `NeakasaOptionsData`
-  TypedDict in the `data/` package.
-- `diagnostics.py` returns `NeakasaDiagnosticsPayload`. Sensitive
-  keys go into the `TO_REDACT: frozenset[str]` constant.
+  steps, all sharing one `_async_validate` helper and the schema builder in
+  `flows/credentials_schema.py`.
+- `flows/options_flow.py` holds the single `NeakasaOptionsFlow` class, an
+  `OptionsFlowWithReload`. New options keys go into the `NeakasaOptionsData`
+  TypedDict in `models/config/options_data.py`.
+- `diagnostics.py` returns `NeakasaDiagnosticsPayload`. Sensitive keys go into the
+  `TO_REDACT: frozenset[str]` constant. The entry title is left out, because it is
+  the email.
 
 ## Translations
 
 - Three locales: `en.json`, `pt-BR.json` and `es.json`. `tests/test_translations.py`
-  parametrizes over every locale and fails if their nested key sets diverge.
-- Options strings live under `options.step.init.data`; flow strings under
-  `config.step.<step_id>`; entity names under
-  `entity.<platform>.<key>.name`.
+  parametrizes over every locale and fails if their nested key sets, or the
+  placeholders of a message, diverge.
+- Options strings live under `options.step.init`; flow strings under
+  `config.step.<step_id>`; entity names under `entity.<platform>.<key>.name`;
+  errors shown to the user under `exceptions.<key>.message`. Every form field has
+  a `data_description`.
 
 ## HACS publishing requirements
 
@@ -252,15 +282,15 @@ the [Home Assistant Marketplace](https://contributors.home-assistant.io/marketpl
   `issue_tracker`, `codeowners`. The `version` key is **mandatory for custom
   integrations** (omit it in core integrations only) and must parse as
   `AwesomeVersion` — CalVer or SemVer.
+- `integration_type` is `hub`: an entry is an account, which brings several litter
+  boxes.
+- `loggers` is left out on purpose. It would add the SDK to **Enable debug
+  logging**, and at that level the SDK 0.2.5 logs the answers of the cloud whole,
+  the session included, while people attach that log to public issues.
 - `hacs.json` at the repo root pins the minimum HA core via the
-  `homeassistant` key. This is the third HA pin (see `CLAUDE.md`).
-- Brand assets — at minimum a 256×256 `icon.png` — live in
-  `custom_components/neakasa_litterbox/brand/`, which satisfies HACS
-  validation. Submission to the
-  [home-assistant/brands](https://github.com/home-assistant/brands) repo under
-  `custom_integrations/<domain>/` is what makes the Home Assistant frontend
-  actually display the icon, and is still pending (tracked in
-  `quality_scale.yaml`).
+  `homeassistant` key, always the latest release (see `CLAUDE.md`).
+- Brand assets live in `custom_components/neakasa_litterbox/brand/`, which Home
+  Assistant serves directly. There is nothing to submit anywhere.
 - A `README.md` at the repo root is required; HACS surfaces it as the
   integration description.
 
@@ -281,8 +311,7 @@ uv run pre-commit install
 
 The hook runs the same gates as CI on every commit. Skip it only on
 emergency `git commit --no-verify` and immediately re-run the lint commands
-(`uv run ruff format .`, `uv run ruff check . --fix`,
-`uv run mypy custom_components/neakasa_litterbox`).
+(`uv run ruff format .`, `uv run ruff check .`, `uv run mypy`).
 
 ## Conventional commits
 
@@ -309,13 +338,11 @@ and `CHANGELOG.md`:
 ## Linting and verification
 
 - Ruff configuration lives in `pyproject.toml` (`[tool.ruff]`) with
-  `select = ["ALL"]`.
-- Mypy configuration lives in `pyproject.toml` (`[tool.mypy]`). Run both with
-  `uv run ruff format .`, `uv run ruff check . --fix` and
-  `uv run mypy custom_components/neakasa_litterbox`.
-- After every change run those lint commands and `uv run pytest`. Both gates
-  mirror CI (`.github/workflows/ci.yml`).
-- Tests live in `tests/`, mirroring the production layout. The 90 % coverage
-  gate (`pyproject.toml`) prevents untested code from sneaking in. When a test
-  exercises a state that is impossible under the new types, update or remove
-  it — never weaken the type to satisfy the test.
+  `select = ["ALL"]`, and mypy configuration in `[tool.mypy]`.
+- After every change run `uv run ruff format --check .`, `uv run ruff check .`,
+  `uv run mypy` and `uv run pytest`. They mirror CI (`.github/workflows/ci.yml`).
+- Tests live in `tests/`, mirroring the production layout, and run the real SDK
+  against `tests/cloud.py`. The 90 % coverage gate (`pyproject.toml`) prevents
+  untested code from sneaking in. When a test exercises a state that is impossible
+  under the new types, update or remove it — never weaken the type to satisfy the
+  test.

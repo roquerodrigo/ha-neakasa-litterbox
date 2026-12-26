@@ -11,7 +11,8 @@ with:
   **Settings → System → Repairs → ⋮ → System information**;
 - what you did, what you expected and what happened;
 - the debug log of the problem and the diagnostics downloaded from the
-  integration's menu (the email and password are redacted).
+  integration's menu (the email, the password and the ids of the litter boxes are
+  redacted).
 
 ## Development setup
 
@@ -39,16 +40,27 @@ Run these before opening a pull request. CI runs the same ones, and
 `uv run pre-commit install` runs the first three on every commit.
 
 ```bash
-uv run ruff format .                               # format
-uv run ruff check . --fix                          # lint
-uv run mypy custom_components/neakasa_litterbox    # type-check
-uv run pytest                                      # tests, coverage must stay at 90 % or more
+uv run ruff format --check .    # format
+uv run ruff check .             # lint
+uv run mypy                     # type-check
+uv run pytest                   # tests, coverage must stay at 90 % or more
 ```
 
 CI also validates the integration against the Home Assistant Marketplace
 requirements and runs a CodeQL scan.
 
+The tests never reach the Neakasa cloud. `tests/cloud.py` answers in its place,
+under the real SDK, and counts every request.
+
 Read [CODE_STYLE.md](CODE_STYLE.md) before adding or restructuring code.
+
+## Updating Home Assistant
+
+The integration always runs on the latest stable Home Assistant. The version is
+written three times, and `tests/test_versions.py` keeps the three equal:
+`homeassistant` and `pytest-homeassistant` in `pyproject.toml`, and
+`homeassistant` in `hacs.json`. Dependabot proposes the first two in one pull
+request; push the new minimum in `hacs.json` to its branch.
 
 ## Pull requests
 

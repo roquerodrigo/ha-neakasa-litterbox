@@ -21,7 +21,7 @@ repos:
 
       - id: mypy
         name: mypy
-        entry: uv run mypy custom_components/neakasa_litterbox
+        entry: uv run mypy
         language: system
         pass_filenames: false
         types: [python]
