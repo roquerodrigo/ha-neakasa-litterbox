@@ -8,6 +8,11 @@
                     "username": "E-mail",
                     "password": "Senha",
                     "region": "Região"
+                },
+                "data_description": {
+                    "username": "O e-mail que você usa no aplicativo da Neakasa.",
+                    "password": "A senha dessa conta.",
+                    "region": "A região da conta. Uma conta só existe na região em que foi criada."
                 }
             },
             "reauth_confirm": {
@@ -17,6 +22,11 @@
                     "username": "E-mail",
                     "password": "Senha",
                     "region": "Região"
+                },
+                "data_description": {
+                    "username": "O e-mail que você usa no aplicativo da Neakasa.",
+                    "password": "A senha dessa conta.",
+                    "region": "A região da conta. Uma conta só existe na região em que foi criada."
                 }
             },
             "reconfigure": {
@@ -26,6 +36,11 @@
                     "username": "E-mail",
                     "password": "Senha",
                     "region": "Região"
+                },
+                "data_description": {
+                    "username": "O e-mail que você usa no aplicativo da Neakasa.",
+                    "password": "A senha dessa conta.",
+                    "region": "A região da conta. Uma conta só existe na região em que foi criada."
                 }
             }
         },
@@ -49,6 +64,10 @@
                 "data": {
                     "scan_interval": "Intervalo de polling (segundos)",
                     "statistics_lookback_days": "Janela de estatísticas (dias)"
+                },
+                "data_description": {
+                    "scan_interval": "De quanto em quanto tempo tudo é lido da nuvem, inclusive as visitas. As mudanças que a caixa de areia informa chegam na hora.",
+                    "statistics_lookback_days": "Quantos dias do histórico de visitas são lidos, de 1 a 30."
                 }
             }
         }
@@ -146,11 +165,20 @@
         }
     },
     "exceptions": {
+        "invalid_auth": {
+            "message": "A nuvem da Neakasa recusou o e-mail e a senha."
+        },
+        "sign_in_failed": {
+            "message": "Falha ao entrar na nuvem da Neakasa: {error}"
+        },
+        "update_failed": {
+            "message": "Falha ao atualizar as caixas de areia: {error}"
+        },
         "not_a_cat": {
             "message": "{device_name} não é um gato informado pela nuvem da Neakasa."
         },
-        "set_cat_weight_failed": {
-            "message": "Falha ao gravar o peso de {cat_name}: {error}"
+        "command_failed": {
+            "message": "Falha ao enviar o comando para a nuvem da Neakasa: {error}"
         }
     }
 }

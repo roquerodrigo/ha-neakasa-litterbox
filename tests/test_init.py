@@ -1,453 +1,301 @@
-from __future__ import annotations
-
-import dataclasses
 from datetime import timedelta
-from unittest.mock import AsyncMock, patch
+from importlib import import_module
+from itertools import pairwise
 
-from homeassistant.config_entries import ConfigEntryState
+import pytest
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE, Platform
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    mock_device_registry,
-)
+from pytest_homeassistant.common import MockConfigEntry, mock_device_registry
 
-from custom_components.neakasa_litterbox import async_remove_config_entry_device
+from custom_components.neakasa_litterbox import (
+    PLATFORMS,
+    async_remove_config_entry_device,
+)
 from custom_components.neakasa_litterbox.const import (
     DEFAULT_SCAN_INTERVAL_SECONDS,
     DOMAIN,
 )
-from custom_components.neakasa_litterbox.data import NeakasaPayload
-from custom_components.neakasa_litterbox.exceptions import (
-    NeakasaApiClientAuthenticationError,
-    NeakasaApiClientCommunicationError,
+
+from .cloud import (
+    CATS,
+    DEVICE_BUSY,
+    DEVICES,
+    HANDSHAKE,
+    IOT_ID,
+    LOGIN,
+    OFFLINE,
+    POLL,
+    STATUS,
+    cat,
+    device,
 )
+from .conftest import CREDENTIALS
+
+CAT_IDENTIFIER = (DOMAIN, f"{IOT_ID}-cat-42")
 
 
-async def test_setup_entry_loads_successfully(setup_integration):
-    assert setup_integration.state == ConfigEntryState.LOADED
+def _litter_box_device(hass, entry, iot_id: str = IOT_ID):
+    return dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, iot_id), entry.entry_id
+    )
 
 
-async def test_setup_entry_creates_device_entities(hass, setup_integration):
-    assert len(hass.states.async_all("sensor")) == 8
+def _cat_device(hass, entry, identifier=CAT_IDENTIFIER):
+    return dr.async_get(hass).async_get_child_device_by_identifier(
+        identifier, entry.entry_id
+    )
 
 
-async def test_setup_entry_nests_cat_device_under_litter_box(
-    hass, setup_integration, sample_device, sample_cat
+async def test_setup_signs_in_once_and_polls_once(hass, config_entry, cloud):
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.LOADED
+    counts = cloud.counted()
+    assert counts[LOGIN] == 1
+    assert {name: counts[name] for name in HANDSHAKE} == HANDSHAKE
+    assert {name: counts[name] for name in POLL} == POLL
+
+
+async def test_a_reload_resumes_the_session(hass, loaded_entry, cloud):
+    await hass.config_entries.async_reload(loaded_entry.entry_id)
+    await hass.async_block_till_done()
+    assert loaded_entry.state is ConfigEntryState.LOADED
+    counts = cloud.counted()
+    assert not counts.keys() & {LOGIN, *HANDSHAKE}
+    assert {name: counts[name] for name in POLL} == POLL
+
+
+async def test_the_session_of_another_account_is_not_resumed(hass, loaded_entry, cloud):
+    hass.config_entries.async_update_entry(
+        loaded_entry, data=CREDENTIALS | {"username": "other@example.com"}
+    )
+    await hass.config_entries.async_reload(loaded_entry.entry_id)
+    assert cloud.logins == 1
+
+
+async def test_removing_the_entry_deletes_the_session(hass, hass_storage, loaded_entry):
+    key = f"{DOMAIN}.{loaded_entry.entry_id}.session"
+    await hass.config_entries.async_unload(loaded_entry.entry_id)
+    assert key in hass_storage
+    await hass.config_entries.async_remove(loaded_entry.entry_id)
+    await hass.async_block_till_done()
+    assert key not in hass_storage
+
+
+async def test_unload(hass, loaded_entry, cloud):
+    assert cloud.open_connections
+    assert await hass.config_entries.async_unload(loaded_entry.entry_id)
+    await hass.async_block_till_done()
+    assert loaded_entry.state is ConfigEntryState.NOT_LOADED
+    assert {state.state for state in hass.states.async_all()} == {STATE_UNAVAILABLE}
+    assert not cloud.open_connections
+
+
+async def test_polling_interval_defaults_to_ten_minutes(loaded_entry):
+    assert DEFAULT_SCAN_INTERVAL_SECONDS == 600
+    coordinator = loaded_entry.runtime_data.coordinator
+    assert coordinator.update_interval == timedelta(minutes=10)
+
+
+@pytest.mark.parametrize("request_name", [LOGIN, CATS])
+async def test_setup_is_retried_when_the_cloud_is_unreachable(
+    hass, config_entry, cloud, request_name
 ):
-    registry = dr.async_get(hass)
-    litter_box = registry.async_get_device_by_identifier(
-        (DOMAIN, sample_device.iot_id), setup_integration.entry_id
-    )
-    cat = registry.async_get_child_device_by_identifier(
-        (DOMAIN, f"{sample_device.iot_id}-cat-{sample_cat.id}"),
-        setup_integration.entry_id,
-    )
-    assert litter_box is not None
-    assert litter_box.name == sample_device.product_name
-    assert cat is not None
-    assert cat.parent_device_id == litter_box.id
-    assert cat.name == sample_cat.name
+    cloud.fail(request_name, OFFLINE)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert not hasattr(config_entry, "runtime_data")
+    cloud.recover()
+    await hass.config_entries.async_reload(config_entry.entry_id)
+    assert config_entry.state is ConfigEntryState.LOADED
 
 
-async def test_setup_entry_converts_cat_device_linked_through_via_device(
-    hass, mock_api_client, enable_custom_integrations, sample_device, sample_cat
+async def test_setup_starts_reauth_when_the_password_is_wrong(
+    hass, config_entry, cloud
 ):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"username": "u@e.com", "password": "p", "region": "us"},
-        unique_id="u-e-com",
-    )
-    entry.add_to_hass(hass)
-    cat_identifier = (DOMAIN, f"{sample_device.iot_id}-cat-{sample_cat.id}")
+    cloud.password = "changed"
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.SETUP_ERROR
+    [flow] = hass.config_entries.flow.async_progress()
+    assert flow["context"]["source"] == SOURCE_REAUTH
+    assert cloud.logins == 1
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_only_the_platforms_with_commands_take_turns(platform):
+    module = import_module(f"custom_components.neakasa_litterbox.{platform}")
+    has_commands = platform in {Platform.BUTTON, Platform.NUMBER, Platform.SWITCH}
+    assert has_commands == module.PARALLEL_UPDATES
+
+
+async def test_a_cat_is_nested_under_its_litter_box(hass, loaded_entry):
+    litter_box = _litter_box_device(hass, loaded_entry)
+    cat_device = _cat_device(hass, loaded_entry)
+    assert litter_box.name == "Neakasa M1"
+    assert cat_device.parent_device_id == litter_box.id
+
+
+async def test_a_cat_registered_as_a_full_device_keeps_its_customizations(
+    hass, config_entry, cloud
+):
     litter_box = dr.DeviceEntry(
-        config_entry_id=entry.entry_id,
-        identifiers={(DOMAIN, sample_device.iot_id)},
+        config_entry_id=config_entry.entry_id, identifiers={(DOMAIN, IOT_ID)}
     )
-    cat = dr.DeviceEntry(
-        config_entry_id=entry.entry_id,
-        identifiers={cat_identifier},
+    cat_device = dr.DeviceEntry(
+        config_entry_id=config_entry.entry_id,
+        identifiers={CAT_IDENTIFIER},
         name_by_user="Renamed",
         via_device_id=litter_box.id,
     )
-    registry = mock_device_registry(hass, {litter_box.id: litter_box, cat.id: cat})
+    mock_device_registry(hass, {litter_box.id: litter_box, cat_device.id: cat_device})
     entities = er.async_get(hass)
     weight = entities.async_get_or_create(
         "sensor",
         DOMAIN,
-        f"{sample_device.iot_id}_cat_{sample_cat.id}_weight",
-        config_entry=entry,
-        device_id=cat.id,
+        f"{IOT_ID}_cat_42_weight",
+        config_entry=config_entry,
+        device_id=cat_device.id,
     )
 
-    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
 
-    converted = registry.async_get_child_device_by_identifier(
-        cat_identifier, entry.entry_id
-    )
-    assert converted is not None
-    assert converted.id == cat.id
+    converted = _cat_device(hass, config_entry)
+    assert converted.id == cat_device.id
     assert converted.parent_device_id == litter_box.id
     assert converted.name_by_user == "Renamed"
-    assert entities.async_get(weight.entity_id).device_id == cat.id
+    assert entities.async_get(weight.entity_id).device_id == cat_device.id
 
 
-async def test_new_litter_box_with_cat_is_nested_without_reload(
-    hass, setup_integration, sample_device, sample_cat
+async def test_a_new_litter_box_appears_without_a_reload(
+    hass, loaded_entry, cloud, poll
 ):
-    coordinator = setup_integration.runtime_data.coordinator
-    snapshot = coordinator.data.devices[sample_device.iot_id]
-    new_iot_id = "iot-id-2"
-    coordinator.async_set_updated_data(
-        NeakasaPayload(
-            devices={
-                **coordinator.data.devices,
-                new_iot_id: dataclasses.replace(
-                    snapshot, device={**snapshot.device, "iot_id": new_iot_id}
-                ),
-            }
-        )
-    )
-    await hass.async_block_till_done()
-
-    registry = dr.async_get(hass)
-    litter_box = registry.async_get_device_by_identifier(
-        (DOMAIN, new_iot_id), setup_integration.entry_id
-    )
-    cat = registry.async_get_child_device_by_identifier(
-        (DOMAIN, f"{new_iot_id}-cat-{sample_cat.id}"), setup_integration.entry_id
-    )
-    assert litter_box is not None
-    assert cat is not None
-    assert cat.parent_device_id == litter_box.id
+    before = len(hass.states.async_all())
+    cloud.add_litter_box("iot-id-2", "dn-2", [cat(43, "Luna")])
+    await poll()
+    litter_box = _litter_box_device(hass, loaded_entry, "iot-id-2")
+    new_cat = _cat_device(hass, loaded_entry, (DOMAIN, "iot-id-2-cat-43"))
+    assert new_cat.parent_device_id == litter_box.id
+    assert len(hass.states.async_all()) == 2 * before
 
 
-async def test_setup_entry_creates_binary_sensor_entities(hass, setup_integration):
-    assert len(hass.states.async_all("binary_sensor")) == 2
+async def test_other_products_of_the_account_are_left_out(hass, config_entry, cloud):
+    cloud.devices.append(device("iot-id-9", "dn-9", categoryKey="RobotCleaner"))
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert _litter_box_device(hass, config_entry, "iot-id-9") is None
 
 
-async def test_setup_entry_creates_switch_entities(hass, setup_integration):
-    assert len(hass.states.async_all("switch")) == 4
+async def test_a_reported_device_cannot_be_deleted(hass, loaded_entry):
+    for reported in (
+        _litter_box_device(hass, loaded_entry),
+        _cat_device(hass, loaded_entry),
+    ):
+        assert not await async_remove_config_entry_device(hass, loaded_entry, reported)
 
 
-async def test_setup_entry_creates_button_entities(hass, setup_integration):
-    assert len(hass.states.async_all("button")) == 2
-
-
-async def test_setup_entry_creates_number_entities(hass, setup_integration):
-    assert len(hass.states.async_all("number")) == 2
-
-
-async def test_unload_entry_succeeds(hass, setup_integration):
-    assert await hass.config_entries.async_unload(setup_integration.entry_id)
-    assert setup_integration.state == ConfigEntryState.NOT_LOADED
-
-
-async def test_unload_entry_makes_entities_unavailable(hass, setup_integration):
-    await hass.config_entries.async_unload(setup_integration.entry_id)
-    await hass.async_block_till_done()
-    for state in hass.states.async_all("sensor"):
-        assert state.state == "unavailable"
-
-
-async def test_reload_entry_restores_loaded_state(hass, setup_integration):
-    await hass.config_entries.async_reload(setup_integration.entry_id)
-    await hass.async_block_till_done()
-    assert setup_integration.state == ConfigEntryState.LOADED
-
-
-async def test_runtime_data_populated(setup_integration):
-    assert setup_integration.runtime_data.client is not None
-    assert setup_integration.runtime_data.coordinator is not None
-    assert setup_integration.runtime_data.integration is not None
-    assert setup_integration.runtime_data.push is not None
-
-
-async def test_scan_interval_defaults_to_const(setup_integration):
-    assert setup_integration.runtime_data.coordinator.update_interval == timedelta(
-        seconds=DEFAULT_SCAN_INTERVAL_SECONDS
-    )
-
-
-async def test_scan_interval_picks_up_options(
-    hass, mock_api_client, enable_custom_integrations
+async def test_a_device_that_is_left_out_can_be_deleted(
+    hass, loaded_entry, cloud, poll
 ):
-    from homeassistant.const import CONF_SCAN_INTERVAL
+    litter_box = _litter_box_device(hass, loaded_entry)
+    cat_device = _cat_device(hass, loaded_entry)
+    cloud.devices = []
+    await poll()
+    assert await async_remove_config_entry_device(hass, loaded_entry, litter_box)
+    assert await async_remove_config_entry_device(hass, loaded_entry, cat_device)
 
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"username": "u@x", "password": "p", "region": "us"},
-        options={CONF_SCAN_INTERVAL: 90},
-        unique_id="ux",
-    )
+
+async def test_any_device_of_an_unloaded_entry_can_be_deleted(hass, loaded_entry):
+    litter_box = _litter_box_device(hass, loaded_entry)
+    await hass.config_entries.async_unload(loaded_entry.entry_id)
+    assert await async_remove_config_entry_device(hass, loaded_entry, litter_box)
+
+
+async def test_an_entry_that_never_loaded_can_be_removed(hass, cloud):
+    entry = MockConfigEntry(domain=DOMAIN, data=CREDENTIALS, unique_id="other")
     entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert entry.runtime_data.coordinator.update_interval == timedelta(seconds=90)
-
-
-def _device(hass, entry, identifier):
-    return dr.async_get(hass).async_get_device_by_identifier(
-        (DOMAIN, identifier), entry.entry_id
-    )
-
-
-def _cat_device(hass, entry, identifier):
-    return dr.async_get(hass).async_get_child_device_by_identifier(
-        (DOMAIN, identifier), entry.entry_id
-    )
-
-
-def _drop_cats(entry):
-    payload = entry.runtime_data.coordinator.data
-    entry.runtime_data.coordinator.async_set_updated_data(
-        NeakasaPayload(
-            devices={
-                iot_id: dataclasses.replace(snapshot, cats=())
-                for iot_id, snapshot in payload.devices.items()
-            }
-        )
-    )
-
-
-async def test_remove_device_rejects_reported_cat(hass, setup_integration):
-    device = _cat_device(hass, setup_integration, "iot-id-1-cat-42")
-    assert device is not None
-    assert not await async_remove_config_entry_device(hass, setup_integration, device)
-
-
-async def test_remove_device_rejects_reported_litter_box(hass, setup_integration):
-    device = _device(hass, setup_integration, "iot-id-1")
-    assert device is not None
-    assert not await async_remove_config_entry_device(hass, setup_integration, device)
-
-
-def _drop_litter_boxes(entry):
-    entry.runtime_data.coordinator.async_set_updated_data(NeakasaPayload(devices={}))
-
-
-def _cat_entity_ids(hass, entry):
-    return {
-        entity.entity_id
-        for entity in er.async_entries_for_config_entry(
-            er.async_get(hass), entry.entry_id
-        )
-        if "_cat_" in entity.unique_id
-    }
-
-
-async def test_cat_dropped_by_the_cloud_is_removed_with_its_entities(
-    hass, setup_integration
-):
-    assert _cat_entity_ids(hass, setup_integration)
-    _drop_cats(setup_integration)
-    await hass.async_block_till_done()
-    assert _cat_device(hass, setup_integration, "iot-id-1-cat-42") is None
-    assert _device(hass, setup_integration, "iot-id-1") is not None
-    assert not _cat_entity_ids(hass, setup_integration)
-    assert len(hass.states.async_all("sensor")) == 4
-    assert len(hass.states.async_all("number")) == 1
-    assert not hass.states.async_all("image")
-
-
-async def test_cat_listed_again_gets_its_entities_back(hass, setup_integration):
-    coordinator = setup_integration.runtime_data.coordinator
-    payload = coordinator.data
-    _drop_cats(setup_integration)
-    await hass.async_block_till_done()
-    coordinator.async_set_updated_data(payload)
-    await hass.async_block_till_done()
-    assert _cat_device(hass, setup_integration, "iot-id-1-cat-42") is not None
-    assert len(hass.states.async_all("sensor")) == 8
-    assert len(hass.states.async_all("number")) == 2
-    assert len(hass.states.async_all("image")) == 1
-
-
-async def test_cat_dropped_while_unloaded_is_removed_on_setup(
-    hass, setup_integration, mock_api_client
-):
-    mock_api_client.async_list_cats.return_value = []
-    await hass.config_entries.async_reload(setup_integration.entry_id)
-    await hass.async_block_till_done()
-    assert _cat_device(hass, setup_integration, "iot-id-1-cat-42") is None
-    assert not _cat_entity_ids(hass, setup_integration)
-
-
-async def test_cat_of_unreported_litter_box_is_kept(hass, setup_integration):
-    _drop_litter_boxes(setup_integration)
-    await hass.async_block_till_done()
-    assert _cat_device(hass, setup_integration, "iot-id-1-cat-42") is not None
-    assert _cat_entity_ids(hass, setup_integration)
-
-
-async def test_remove_device_allows_cat_of_unreported_litter_box(
-    hass, setup_integration
-):
-    device = _cat_device(hass, setup_integration, "iot-id-1-cat-42")
-    _drop_litter_boxes(setup_integration)
-    await hass.async_block_till_done()
-    assert await async_remove_config_entry_device(hass, setup_integration, device)
-
-
-async def test_remove_device_still_rejects_litter_box_after_cats_go(
-    hass, setup_integration
-):
-    device = _device(hass, setup_integration, "iot-id-1")
-    _drop_cats(setup_integration)
-    await hass.async_block_till_done()
-    assert not await async_remove_config_entry_device(hass, setup_integration, device)
-
-
-async def test_remove_device_allows_unloaded_entry(hass, setup_integration):
-    device = _device(hass, setup_integration, "iot-id-1")
-    await hass.config_entries.async_unload(setup_integration.entry_id)
-    await hass.async_block_till_done()
-    assert await async_remove_config_entry_device(hass, setup_integration, device)
-
-
-async def test_setup_entry_translates_auth_error(hass, enable_custom_integrations):
-    with patch("custom_components.neakasa_litterbox.NeakasaApiClient") as mock_class:
-        mock_class.return_value.async_login = AsyncMock(
-            side_effect=NeakasaApiClientAuthenticationError("bad")
-        )
-        mock_class.return_value.async_close = AsyncMock(return_value=None)
-        entry = MockConfigEntry(
-            domain=DOMAIN,
-            data={"username": "u@x", "password": "p", "region": "us"},
-            unique_id="ux",
-        )
-        entry.add_to_hass(hass)
-        await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-    assert entry.state == ConfigEntryState.SETUP_ERROR
-    mock_class.return_value.async_close.assert_awaited_once()
-
-
-async def test_setup_entry_translates_communication_error(
-    hass, enable_custom_integrations
-):
-    with patch("custom_components.neakasa_litterbox.NeakasaApiClient") as mock_class:
-        mock_class.return_value.async_login = AsyncMock(
-            side_effect=NeakasaApiClientCommunicationError("down")
-        )
-        mock_class.return_value.async_close = AsyncMock(return_value=None)
-        entry = MockConfigEntry(
-            domain=DOMAIN,
-            data={"username": "u@x", "password": "p", "region": "us"},
-            unique_id="ux2",
-        )
-        entry.add_to_hass(hass)
-        await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-    assert entry.state == ConfigEntryState.SETUP_RETRY
-    mock_class.return_value.async_close.assert_awaited_once()
-
-
-async def test_setup_entry_closes_client_when_first_refresh_fails(
-    hass, mock_api_client, enable_custom_integrations
-):
-    mock_api_client.async_list_devices = AsyncMock(
-        side_effect=NeakasaApiClientCommunicationError("down")
-    )
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"username": "u@x", "password": "p", "region": "us"},
-        unique_id="ux3",
-    )
-    entry.add_to_hass(hass)
-    with patch("custom_components.neakasa_litterbox.coordinator.asyncio.sleep"):
-        await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-    assert entry.state == ConfigEntryState.SETUP_RETRY
-    mock_api_client.async_close.assert_awaited_once()
-
-
-async def test_unload_entry_closes_client(hass, setup_integration):
-    client = setup_integration.runtime_data.client
-    assert await hass.config_entries.async_unload(setup_integration.entry_id)
-    await hass.async_block_till_done()
-    client.async_close.assert_awaited_once()
-
-
-def _stored_session(hass_storage, entry_id, session, username="u@x"):
-    key = f"{DOMAIN}.{entry_id}.session"
-    hass_storage[key] = {
-        "version": 1,
-        "minor_version": 1,
-        "key": key,
-        "data": {"username": username, "region": "us", "login": session.to_dict()},
-    }
-
-
-async def test_setup_resumes_the_stored_session(
-    hass, hass_storage, mock_api_client, enable_custom_integrations, sample_session
-):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        entry_id="resume",
-        data={"username": "u@x", "password": "p", "region": "us"},
-        unique_id="ux",
-    )
-    entry.add_to_hass(hass)
-    _stored_session(hass_storage, entry.entry_id, sample_session)
-
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-    assert entry.state == ConfigEntryState.LOADED
-    mock_api_client.async_login.assert_awaited_once_with(cached=sample_session)
-
-
-async def test_setup_signs_in_afresh_with_session_of_another_account(
-    hass, hass_storage, mock_api_client, enable_custom_integrations, sample_session
-):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        entry_id="other",
-        data={"username": "u@x", "password": "p", "region": "us"},
-        unique_id="ux",
-    )
-    entry.add_to_hass(hass)
-    _stored_session(hass_storage, entry.entry_id, sample_session, username="previous@x")
-
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-    mock_api_client.async_login.assert_awaited_once_with(cached=None)
-
-
-async def test_session_reported_by_the_client_is_kept_for_the_next_setup(
-    hass, hass_storage, setup_integration, sample_session
-):
-    with patch("custom_components.neakasa_litterbox.NeakasaApiClient") as mock_class:
-        mock_class.return_value = setup_integration.runtime_data.client
-        await hass.config_entries.async_reload(setup_integration.entry_id)
-        await hass.async_block_till_done()
-        session_listener = mock_class.call_args.kwargs["session_listener"]
-
-    session_listener(sample_session)
-    assert await hass.config_entries.async_unload(setup_integration.entry_id)
-
-    stored = hass_storage[f"{DOMAIN}.{setup_integration.entry_id}.session"]
-    assert stored["data"]["login"] == sample_session.to_dict()
-
-
-async def test_removing_the_entry_deletes_the_session_file(
-    hass, hass_storage, mock_api_client, enable_custom_integrations, sample_session
-):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        entry_id="removed",
-        data={"username": "u@x", "password": "p", "region": "us"},
-        unique_id="ux",
-    )
-    entry.add_to_hass(hass)
-    _stored_session(hass_storage, entry.entry_id, sample_session)
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
     await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
+    assert not hass.config_entries.async_entries(DOMAIN)
 
-    assert f"{DOMAIN}.{entry.entry_id}.session" not in hass_storage
+
+async def _pauses(hass, entry, pass_time, cloud, minutes: int) -> list[int]:
+    """Return the minutes in which the setup signed in."""
+    await hass.config_entries.async_setup(entry.entry_id)
+    signed_in_at = [0] * cloud.counted()[LOGIN]
+    for minute in range(1, minutes + 1):
+        await pass_time(timedelta(minutes=1))
+        signed_in_at += [minute] * cloud.counted()[LOGIN]
+    return signed_in_at
+
+
+@pytest.mark.parametrize(
+    ("request_name", "failure"),
+    [("sid", 500), (LOGIN, OFFLINE), (CATS, 1001), (CATS, 1007), (DEVICES, 401)],
+)
+async def test_a_setup_that_signed_in_waits_longer_each_time(
+    hass, config_entry, cloud, pass_time, request_name, failure
+):
+    cloud.fail(request_name, failure)
+    signed_in_at = await _pauses(hass, config_entry, pass_time, cloud, 200)
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    waits = [after - before for before, after in pairwise(signed_in_at)]
+    # The timer of a retry has a fraction of a second on top.
+    assert [round(wait, -1) for wait in waits] == [10, 20, 40, 60, 60]
+    cloud.recover()
+    for _ in range(61):
+        await pass_time(timedelta(minutes=1))
+    assert config_entry.state is ConfigEntryState.LOADED
+    await hass.config_entries.async_unload(config_entry.entry_id)
+    cloud.fail(request_name, failure)
+    cloud.end_session()
+    hass.config_entries.async_update_entry(
+        config_entry, data=CREDENTIALS | {"region": "eu"}
+    )
+    cloud.counted()
+    assert (await _pauses(hass, config_entry, pass_time, cloud, 12))[-1] in (10, 11)
+
+
+async def test_the_pause_of_a_setup_is_never_shorter_than_the_interval(
+    hass, config_entry, cloud, pass_time
+):
+    hass.config_entries.async_update_entry(
+        config_entry, options={"scan_interval": 7200}
+    )
+    cloud.fail(CATS, 1001)
+    signed_in_at = await _pauses(hass, config_entry, pass_time, cloud, 130)
+    assert len(signed_in_at) == 2
+    assert signed_in_at[-1] >= 120
+
+
+async def test_a_setup_that_did_not_sign_in_is_retried_soon(
+    hass, loaded_entry, cloud, pass_time
+):
+    cloud.fail(DEVICES, OFFLINE)
+    await hass.config_entries.async_reload(loaded_entry.entry_id)
+    assert loaded_entry.state is ConfigEntryState.SETUP_RETRY
+    cloud.recover()
+    await pass_time(timedelta(seconds=6))
+    assert loaded_entry.state is ConfigEntryState.LOADED
+    assert cloud.logins == 0
+
+
+async def test_a_setup_during_a_cycle_waits_for_it(
+    hass, loaded_entry, cloud, pass_time
+):
+    """There is nothing to show until the litter box tells its status."""
+    cloud.fail(STATUS, DEVICE_BUSY)
+    await hass.config_entries.async_reload(loaded_entry.entry_id)
+    assert loaded_entry.state is ConfigEntryState.SETUP_RETRY
+    cloud.recover()
+    await pass_time(timedelta(seconds=6))
+    assert loaded_entry.state is ConfigEntryState.LOADED
+
+
+async def test_unloading_leaves_no_listener(hass, loaded_entry):
+    coordinator = loaded_entry.runtime_data.coordinator
+    assert coordinator._listeners
+    await hass.config_entries.async_unload(loaded_entry.entry_id)
+    assert not coordinator._listeners

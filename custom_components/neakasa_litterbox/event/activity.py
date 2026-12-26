@@ -1,7 +1,5 @@
 """Activity event entity for a Neakasa litter box."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from homeassistant.components.event import EventEntity
@@ -9,12 +7,12 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 from neakasa_litterbox_sdk import RecordType
 
-from ..entity import NeakasaDeviceEntity
+from ..entities import NeakasaDeviceEntity
 
 if TYPE_CHECKING:
     from neakasa_litterbox_sdk import Cat, ToiletRecord
 
-    from ..data import NeakasaActivityEventAttributes
+    from .activity_event_attributes import NeakasaActivityEventAttributes
 
 
 _EVENT_TYPE_BY_RECORD_TYPE: dict[RecordType, str] = {
@@ -24,6 +22,7 @@ _EVENT_TYPE_BY_RECORD_TYPE: dict[RecordType, str] = {
     # leveling cycle reported by the ``bucketStatus`` property.
     RecordType.OTHER: "leveling_completed",
 }
+_EVENT_TYPES = list(_EVENT_TYPE_BY_RECORD_TYPE.values())
 
 
 class NeakasaActivityEvent(NeakasaDeviceEntity, EventEntity):
@@ -31,27 +30,33 @@ class NeakasaActivityEvent(NeakasaDeviceEntity, EventEntity):
 
     _attr_translation_key = "activity"
     _attr_icon = "mdi:history"
+    _attr_event_types = _EVENT_TYPES
 
     @property
     def unique_id(self) -> str:
         """Return the stable unique id."""
         return f"{self.iot_id}_activity"
 
-    @property
-    def event_types(self) -> list[str]:
-        """Return the kinds of activity this entity reports."""
-        return list(_EVENT_TYPE_BY_RECORD_TYPE.values())
-
     async def async_added_to_hass(self) -> None:
-        """Report what happened while Home Assistant was not running."""
+        """
+        Report what happened while Home Assistant was not running.
+
+        Home Assistant ignores the states written before the entity is added, which
+        is only when this returns: all but the last record would be lost.
+        """
         await super().async_added_to_hass()
-        self._report_new_records()
+        self.async_on_remove(self.hass.loop.call_soon(self._report_new_records).cancel)
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Report new records before writing the regular state update."""
-        self._report_new_records()
+        """
+        Write the state and then report the new records.
+
+        An event that came straight out of ``unavailable`` would be missed by the
+        automations that ignore the recovery of an entity.
+        """
         super()._handle_coordinator_update()
+        self._report_new_records()
 
     def _report_new_records(self) -> None:
         """Fire one event per record the tracker has not seen yet."""

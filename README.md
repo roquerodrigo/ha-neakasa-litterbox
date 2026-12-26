@@ -36,7 +36,7 @@ library.
 
 ## Requirements
 
-- Home Assistant 2026.10.0 or newer.
+- Home Assistant 2026.12.3 or newer.
 - A Neakasa M1 added to your account in the Neakasa app.
 - The email and password of that account, and the region it belongs to.
 - Internet access from Home Assistant.
@@ -51,10 +51,6 @@ library.
    corner, enter `roquerodrigo/ha-neakasa-litterbox` and select **Add**.
 2. Select **Install**.
 3. Restart Home Assistant.
-
-The Marketplace ships with Home Assistant 2026.11 and later. On older
-versions, add the repository to HACS as a custom repository of type
-**Integration** and install it from there.
 
 ### Manual
 
@@ -84,6 +80,16 @@ change it in the app, Home Assistant asks you for the new one.
 
 The integration is available in English, Portuguese (Brazil) and Spanish.
 
+### Removing the integration
+
+1. Go to **Settings → Devices & services** and open **Neakasa Litterbox**.
+2. Open the menu of the account and select **Delete**.
+3. Remove the integration from the Marketplace, or delete the
+   `config/custom_components/neakasa_litterbox/` folder, and restart Home
+   Assistant.
+
+Nothing changes on the litter box or in the Neakasa app.
+
 ## Options
 
 Open the integration and select **Configure**. Saving reloads the
@@ -112,7 +118,7 @@ integration.
 | Auto level        | Switch        | Configuration                                                                   |
 | Silent mode       | Switch        | Configuration                                                                   |
 | Child lock        | Switch        | Configuration                                                                   |
-| Sand calibration  | Number        | Configuration. Tells the box how full the sand is, from 0 to 100 % in steps of 10 |
+| Sand calibration  | Number        | Configuration. Tells the box how full the sand is, from 1 to 100 %                |
 | Activity          | Event         | Each visit, cleaning and leveling, see Events below                             |
 
 The firmware and hardware versions are shown on the litter box's device page.
@@ -132,8 +138,11 @@ The Weight entity writes to the cat's profile in the Neakasa cloud, the same
 field the app edits. Weights use the unit of the cat's profile in the app (kg
 or lb), and Home Assistant converts them to your display unit.
 
-A cat you delete in the Neakasa app is removed from Home Assistant, with its
-entities, at the next update.
+When you delete a cat in the Neakasa app, its entities become unavailable at the
+next update, and its device is removed once 60 more updates in a row leave the
+cat out: 10 hours with the default polling interval. The wait keeps the entities
+in place when the cloud leaves a cat out by mistake. You can delete the device
+yourself at any time.
 
 ## Actions
 
@@ -147,7 +156,7 @@ profile fields stay as they are, and past visits are not reassigned.
 | Field                | Required | Accepts                            |
 |----------------------|----------|------------------------------------|
 | Cat (`device_id`)    | Yes      | A cat device from this integration |
-| Weight (`weight`)    | Yes      | A number greater than zero         |
+| Weight (`weight`)    | Yes      | A number from 0.1 to 100           |
 | Unit (`unit`)        | Yes      | `kg` or `lb`                       |
 
 ```yaml
@@ -192,14 +201,19 @@ to one polling interval after the activity. Use `started_at` and `ended_at`
 for the real time. Past events stay in the history for as long as the
 Recorder keeps it (10 days by default).
 
-This automation sends a notification after each visit. Your entity ID
-depends on the name of your litter box.
+### Example automations
+
+This automation sends a notification after each visit. The first condition keeps
+it quiet when the entity only becomes available again, which brings back the
+last event. Your entity ID depends on the name of your litter box.
 
 ```yaml
 triggers:
   - trigger: state
     entity_id: event.neakasa_m1_activity
 conditions:
+  - condition: template
+    value_template: "{{ trigger.from_state.state != 'unavailable' }}"
   - condition: state
     entity_id: event.neakasa_m1_activity
     attribute: event_type
@@ -210,6 +224,19 @@ actions:
       message: >-
         {{ trigger.to_state.attributes.cat_name or 'A cat' }} used the litter box
         ({{ trigger.to_state.attributes.weight }} {{ trigger.to_state.attributes.weight_unit }}).
+```
+
+This one reminds you to empty the waste bucket:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.neakasa_m1_waste_bucket_full
+    to: "on"
+actions:
+  - action: notify.notify
+    data:
+      message: The waste bucket of the litter box is full.
 ```
 
 ## How it works
@@ -227,7 +254,11 @@ saving a cat's weight, triggers an extra poll.
 
 When you turn a switch on or off or move the sand calibration slider, the
 new value shows right away, and the litter box confirms it within a few
-seconds.
+seconds. A command that fails shows an error. If it may still have arrived, Home
+Assistant reads the litter box again.
+
+If an update fails, the entities keep their last values. If the next one fails
+too, they become unavailable until an update works again.
 
 While the box is cleaning or leveling, the cloud does not answer status
 requests. The entities keep their last values during that time instead of
@@ -259,14 +290,18 @@ the statistics lookback. Raise the lookback in the options, up to 30 days.
 **Something else is wrong.** Open the integration, select **Enable debug
 logging**, reproduce the problem and then select **Disable debug logging** to
 download the log. Also download the diagnostics from the integration's menu.
-The email and password are removed from that file. Attach both to an
+The email, the password and the ids of your litter boxes are removed from that
+file. Attach both to an
 [issue](https://github.com/roquerodrigo/ha-neakasa-litterbox/issues).
 
 ## Known limitations
 
 - The Neakasa cloud sometimes closes the live connection. Home Assistant
-  reopens it on its own, waiting longer after each failure, up to 5 minutes.
+  reopens it on its own, waiting longer after each failure, up to 2 minutes.
   Polling keeps the entities correct in the meantime.
+- Home Assistant signs in at most once per update, because the cloud can lock an
+  account that signs in too often. If the cloud refuses the password, Home
+  Assistant stops until you enter the new one.
 - The visit history only goes back as far as the statistics lookback, at most
   30 days.
 

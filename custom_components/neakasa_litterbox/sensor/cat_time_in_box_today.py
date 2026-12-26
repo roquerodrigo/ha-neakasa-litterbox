@@ -1,9 +1,5 @@
 """Daily visit-duration sensor for a cat on a Neakasa litter box."""
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -11,10 +7,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import UnitOfTime
 
-from ..entity import NeakasaCatEntity
-
-if TYPE_CHECKING:
-    from ..data import NeakasaPayload
+from ..entities import NeakasaCatEntity
 
 
 class NeakasaCatTimeInBoxTodaySensor(NeakasaCatEntity, SensorEntity):
@@ -36,11 +29,5 @@ class NeakasaCatTimeInBoxTodaySensor(NeakasaCatEntity, SensorEntity):
     @property
     def native_value(self) -> int | None:
         """Return today's completed visit duration in seconds."""
-        payload: NeakasaPayload | None = self.coordinator.data
-        if payload is None:
-            return None
-        device = payload.devices.get(self.iot_id)
-        if device is None:
-            return None
-        stats = device.cat_stats.get(self.cat_id)
-        return None if stats is None else stats["time_in_box_today_seconds"]
+        stats = self.stats
+        return None if stats is None else stats.time_in_box_today_seconds

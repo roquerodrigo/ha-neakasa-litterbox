@@ -8,6 +8,11 @@
                     "username": "Email",
                     "password": "Password",
                     "region": "Region"
+                },
+                "data_description": {
+                    "username": "The email you use in the Neakasa app.",
+                    "password": "The password of that account.",
+                    "region": "The region of the account. An account only exists in the one it was created in."
                 }
             },
             "reauth_confirm": {
@@ -17,6 +22,11 @@
                     "username": "Email",
                     "password": "Password",
                     "region": "Region"
+                },
+                "data_description": {
+                    "username": "The email you use in the Neakasa app.",
+                    "password": "The password of that account.",
+                    "region": "The region of the account. An account only exists in the one it was created in."
                 }
             },
             "reconfigure": {
@@ -26,6 +36,11 @@
                     "username": "Email",
                     "password": "Password",
                     "region": "Region"
+                },
+                "data_description": {
+                    "username": "The email you use in the Neakasa app.",
+                    "password": "The password of that account.",
+                    "region": "The region of the account. An account only exists in the one it was created in."
                 }
             }
         },
@@ -49,6 +64,10 @@
                 "data": {
                     "scan_interval": "Polling interval (seconds)",
                     "statistics_lookback_days": "Statistics lookback (days)"
+                },
+                "data_description": {
+                    "scan_interval": "How often everything is read from the cloud, including the visits. The changes the litter box reports arrive at once.",
+                    "statistics_lookback_days": "How many days of the visit history are read, from 1 to 30."
                 }
             }
         }
@@ -146,11 +165,20 @@
         }
     },
     "exceptions": {
+        "invalid_auth": {
+            "message": "The Neakasa cloud refused the email and the password."
+        },
+        "sign_in_failed": {
+            "message": "Failed to sign in to the Neakasa cloud: {error}"
+        },
+        "update_failed": {
+            "message": "Failed to update the litter boxes: {error}"
+        },
         "not_a_cat": {
             "message": "{device_name} is not a cat reported by the Neakasa cloud."
         },
-        "set_cat_weight_failed": {
-            "message": "Failed to save the weight of {cat_name}: {error}"
+        "command_failed": {
+            "message": "Failed to send the command to the Neakasa cloud: {error}"
         }
     }
 }

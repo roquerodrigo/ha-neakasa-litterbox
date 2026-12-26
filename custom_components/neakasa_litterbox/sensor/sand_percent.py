@@ -1,11 +1,9 @@
 """Sand-level sensor for a Neakasa litter box."""
 
-from __future__ import annotations
-
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.const import PERCENTAGE
 
-from ..entity import NeakasaDeviceEntity
+from ..entities import NeakasaDeviceEntity
 
 
 class NeakasaSandPercentSensor(NeakasaDeviceEntity, SensorEntity):

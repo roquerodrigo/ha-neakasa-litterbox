@@ -1,10 +1,8 @@
 """Visits-today aggregate sensor for a Neakasa litter box."""
 
-from __future__ import annotations
-
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 
-from ..entity import NeakasaDeviceEntity
+from ..entities import NeakasaDeviceEntity
 
 
 class NeakasaVisitsTodaySensor(NeakasaDeviceEntity, SensorEntity):

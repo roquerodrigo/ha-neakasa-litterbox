@@ -1,274 +1,132 @@
-from __future__ import annotations
-
-import asyncio
-from contextlib import contextmanager
-from unittest.mock import AsyncMock, MagicMock, patch
-
-from homeassistant import config_entries
+import pytest
+from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.setup import async_setup_component
 
 from custom_components.neakasa_litterbox.const import DOMAIN
-from custom_components.neakasa_litterbox.exceptions import (
-    NeakasaApiClientAuthenticationError,
-    NeakasaApiClientCommunicationError,
-    NeakasaApiClientError,
+
+from .cloud import (
+    CONNECTIONS_PER_SETUP,
+    LOGIN,
+    OFFLINE,
+    SYSTEM_ERROR,
+    WRONG_PASSWORD,
 )
+from .conftest import CREDENTIALS, UNIQUE_ID, settle
 
-USER_INPUT = {"username": "user@example.com", "password": "pass", "region": "us"}
-NEW_INPUT = {"username": "user@example.com", "password": "newpass", "region": "eu"}
-OTHER_ACCOUNT_INPUT = {
-    "username": "other@example.com",
-    "password": "otherpass",
-    "region": "us",
-}
-
-
-@contextmanager
-def _patch_both_clients():
-    """Patch both the config-flow and setup-entry NeakasaApiClient bindings."""
-    stream = MagicMock()
-    stream.start = AsyncMock()
-    stream.stop = AsyncMock()
-    stream.run_forever = AsyncMock(side_effect=asyncio.Event().wait)
-    with (
-        patch(
-            "custom_components.neakasa_litterbox.config_flow.NeakasaApiClient"
-        ) as flow_mock,
-        patch("custom_components.neakasa_litterbox.NeakasaApiClient") as setup_mock,
-    ):
-        for mock in (flow_mock, setup_mock):
-            inst = mock.return_value
-            inst.async_login = AsyncMock(return_value=None)
-            inst.async_close = AsyncMock(return_value=None)
-            inst.async_list_devices = AsyncMock(return_value=[])
-            inst.async_get_status = AsyncMock(return_value=None)
-            inst.async_list_cats = AsyncMock(return_value=[])
-            inst.async_get_toilet_records = AsyncMock(return_value=[])
-            inst.watch_status = MagicMock(return_value=stream)
-        yield flow_mock
+NEW_CREDENTIALS = CREDENTIALS | {"password": "new-test-password", "region": "eu"}
+OTHER_ACCOUNT = CREDENTIALS | {"username": "other@example.com"}
+STARTS = pytest.mark.parametrize(
+    ("start", "reason"),
+    [
+        ("start_reauth_flow", "reauth_successful"),
+        ("start_reconfigure_flow", "reconfigure_successful"),
+    ],
+)
+ERRORS = pytest.mark.parametrize(
+    ("request_name", "failure", "error"),
+    [
+        (LOGIN, WRONG_PASSWORD, "auth"),
+        (LOGIN, SYSTEM_ERROR, "auth"),
+        (LOGIN, OFFLINE, "connection"),
+        ("vid", OFFLINE, "connection"),
+        # The credentials were accepted, and the gateway refused the rest.
+        ("sid", 500, "connection"),
+        (LOGIN, ValueError("Expecting value"), "unknown"),
+    ],
+)
 
 
 async def _start_user_flow(hass):
     return await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
+        DOMAIN, context={"source": SOURCE_USER}
     )
 
 
-async def test_step_user_shows_form(hass, enable_custom_integrations):
-    result = await _start_user_flow(hass)
-    assert result["type"] == FlowResultType.FORM
-    assert result["step_id"] == "user"
+async def _submit(hass, flow, user_input):
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], user_input)
+    await hass.async_block_till_done()
+    await settle()
+    return result
 
 
-async def test_step_user_success_creates_entry(hass, enable_custom_integrations):
-    with _patch_both_clients():
-        result = await _start_user_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], user_input=USER_INPUT
-        )
-    assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert result["title"] == "user@example.com"
-    assert result["data"] == USER_INPUT
+async def test_user_creates_the_entry(hass, cloud):
+    flow = await _start_user_flow(hass)
+    assert (flow["type"], flow["step_id"]) == (FlowResultType.FORM, "user")
+    result = await _submit(hass, flow, CREDENTIALS)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == CREDENTIALS["username"]
+    assert result["data"] == CREDENTIALS
+    assert result["result"].unique_id == UNIQUE_ID
+    assert result["result"].state is ConfigEntryState.LOADED
 
 
-async def test_step_user_success_sets_unique_id(hass, enable_custom_integrations):
-    with _patch_both_clients():
-        flow = await _start_user_flow(hass)
-        await hass.config_entries.flow.async_configure(
-            flow["flow_id"], user_input=USER_INPUT
-        )
-    entry = hass.config_entries.async_entries(DOMAIN)[0]
-    assert entry.unique_id == "user_example_com"
+@ERRORS
+async def test_user_recovers_from_an_error(hass, cloud, request_name, failure, error):
+    flow = await _start_user_flow(hass)
+    cloud.fail(request_name, failure)
+    result = await _submit(hass, flow, CREDENTIALS)
+    assert result["errors"] == {"base": error}
+    assert cloud.logins == 1
+    assert cloud.closed_clients == 1
+    cloud.recover()
+    result = await _submit(hass, flow, CREDENTIALS)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
-async def test_step_user_duplicate_aborts(hass, enable_custom_integrations):
-    with _patch_both_clients():
-        flow1 = await _start_user_flow(hass)
-        await hass.config_entries.flow.async_configure(
-            flow1["flow_id"], user_input=USER_INPUT
-        )
-        flow2 = await _start_user_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            flow2["flow_id"], user_input=USER_INPUT
-        )
-    assert result["type"] == FlowResultType.ABORT
+async def test_a_configured_account_is_refused_without_a_sign_in(
+    hass, cloud, loaded_entry
+):
+    """Signing in would end the session of the loaded entry."""
+    result = await _submit(hass, await _start_user_flow(hass), CREDENTIALS)
+    assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+    assert not cloud.requests
 
 
-async def test_step_user_auth_error_shows_auth(hass, enable_custom_integrations):
-    with patch(
-        "custom_components.neakasa_litterbox.config_flow.NeakasaApiClient"
-    ) as mock:
-        mock.return_value.async_login = AsyncMock(
-            side_effect=NeakasaApiClientAuthenticationError("bad")
-        )
-        mock.return_value.async_close = AsyncMock(return_value=None)
-        flow = await _start_user_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            flow["flow_id"], user_input=USER_INPUT
-        )
-    assert result["type"] == FlowResultType.FORM
-    assert result["errors"]["base"] == "auth"
-
-
-async def test_step_user_communication_error_shows_connection(
-    hass, enable_custom_integrations
+@STARTS
+async def test_another_account_is_refused_without_a_sign_in(
+    hass, cloud, loaded_entry, start, reason
 ):
-    with patch(
-        "custom_components.neakasa_litterbox.config_flow.NeakasaApiClient"
-    ) as mock:
-        mock.return_value.async_login = AsyncMock(
-            side_effect=NeakasaApiClientCommunicationError("down")
-        )
-        mock.return_value.async_close = AsyncMock(return_value=None)
-        flow = await _start_user_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            flow["flow_id"], user_input=USER_INPUT
-        )
-    assert result["type"] == FlowResultType.FORM
-    assert result["errors"]["base"] == "connection"
+    flow = await getattr(loaded_entry, start)(hass)
+    result = await _submit(hass, flow, OTHER_ACCOUNT)
+    assert result["reason"] == "unique_id_mismatch"
+    assert loaded_entry.data == CREDENTIALS
+    assert not cloud.requests
 
 
-async def test_step_user_generic_error_shows_unknown(hass, enable_custom_integrations):
-    with patch(
-        "custom_components.neakasa_litterbox.config_flow.NeakasaApiClient"
-    ) as mock:
-        mock.return_value.async_login = AsyncMock(
-            side_effect=NeakasaApiClientError("oops")
-        )
-        mock.return_value.async_close = AsyncMock(return_value=None)
-        flow = await _start_user_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            flow["flow_id"], user_input=USER_INPUT
-        )
-    assert result["type"] == FlowResultType.FORM
-    assert result["errors"]["base"] == "unknown"
-
-
-def _existing_entry(hass) -> MockConfigEntry:
-    entry = MockConfigEntry(
-        domain=DOMAIN, data=USER_INPUT, unique_id="user_example_com"
+@STARTS
+async def test_new_credentials_reload_a_loaded_entry_once(
+    hass, cloud, loaded_entry, start, reason
+):
+    flow = await getattr(loaded_entry, start)(hass)
+    cloud.password = NEW_CREDENTIALS["password"]
+    result = await _submit(hass, flow, NEW_CREDENTIALS)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == reason
+    assert loaded_entry.data == NEW_CREDENTIALS
+    assert loaded_entry.state is ConfigEntryState.LOADED
+    counts = cloud.counted()
+    assert {name: counts[name] for name in CONNECTIONS_PER_SETUP} == (
+        CONNECTIONS_PER_SETUP
     )
-    entry.add_to_hass(hass)
-    return entry
+    # One to test the credentials, and one for the setup.
+    assert counts[LOGIN] == 2
 
 
-async def test_reauth_shows_confirm_form(hass, enable_custom_integrations):
-    entry = _existing_entry(hass)
-    result = await entry.start_reauth_flow(hass)
-    assert result["type"] == FlowResultType.FORM
-    assert result["step_id"] == "reauth_confirm"
-
-
-async def test_reauth_success_updates_entry(hass, enable_custom_integrations):
-    entry = _existing_entry(hass)
-    with _patch_both_clients():
-        result = await entry.start_reauth_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], user_input=NEW_INPUT
-        )
-        await hass.async_block_till_done()
-    assert result["type"] == FlowResultType.ABORT
-    assert result["reason"] == "reauth_successful"
-    assert entry.data["password"] == "newpass"
-    assert entry.data["region"] == "eu"
-
-
-async def test_reauth_auth_error_shows_auth(hass, enable_custom_integrations):
-    entry = _existing_entry(hass)
-    with patch(
-        "custom_components.neakasa_litterbox.config_flow.NeakasaApiClient"
-    ) as mock:
-        mock.return_value.async_login = AsyncMock(
-            side_effect=NeakasaApiClientAuthenticationError("nope")
-        )
-        mock.return_value.async_close = AsyncMock(return_value=None)
-        result = await entry.start_reauth_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], user_input=NEW_INPUT
-        )
-    assert result["type"] == FlowResultType.FORM
-    assert result["errors"]["base"] == "auth"
-
-
-async def test_reauth_rejects_different_account(hass, enable_custom_integrations):
-    entry = _existing_entry(hass)
-    with _patch_both_clients():
-        result = await entry.start_reauth_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], user_input=OTHER_ACCOUNT_INPUT
-        )
-    assert result["type"] == FlowResultType.ABORT
-    assert result["reason"] == "unique_id_mismatch"
-    assert entry.data["username"] == "user@example.com"
-
-
-async def test_reconfigure_rejects_different_account(hass, enable_custom_integrations):
-    entry = _existing_entry(hass)
-    with _patch_both_clients():
-        result = await entry.start_reconfigure_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], user_input=OTHER_ACCOUNT_INPUT
-        )
-    assert result["type"] == FlowResultType.ABORT
-    assert result["reason"] == "unique_id_mismatch"
-    assert entry.data["username"] == "user@example.com"
-
-
-async def test_reconfigure_shows_form(hass, enable_custom_integrations):
-    entry = _existing_entry(hass)
-    result = await entry.start_reconfigure_flow(hass)
-    assert result["type"] == FlowResultType.FORM
-    assert result["step_id"] == "reconfigure"
-
-
-async def test_reconfigure_success_updates_entry(hass, enable_custom_integrations):
-    entry = _existing_entry(hass)
-    with _patch_both_clients():
-        result = await entry.start_reconfigure_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], user_input=NEW_INPUT
-        )
-        await hass.async_block_till_done()
-    assert result["type"] == FlowResultType.ABORT
-    assert result["reason"] == "reconfigure_successful"
-    assert entry.data["password"] == "newpass"
-
-
-async def test_reconfigure_communication_error_shows_connection(
-    hass, enable_custom_integrations
+@STARTS
+@ERRORS
+async def test_new_credentials_recover_from_an_error(
+    hass, cloud, loaded_entry, start, reason, request_name, failure, error
 ):
-    entry = _existing_entry(hass)
-    with patch(
-        "custom_components.neakasa_litterbox.config_flow.NeakasaApiClient"
-    ) as mock:
-        mock.return_value.async_login = AsyncMock(
-            side_effect=NeakasaApiClientCommunicationError("down")
-        )
-        mock.return_value.async_close = AsyncMock(return_value=None)
-        result = await entry.start_reconfigure_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], user_input=NEW_INPUT
-        )
-    assert result["type"] == FlowResultType.FORM
-    assert result["errors"]["base"] == "connection"
+    flow = await getattr(loaded_entry, start)(hass)
+    cloud.fail(request_name, failure)
+    result = await _submit(hass, flow, CREDENTIALS)
+    assert result["errors"] == {"base": error}
+    cloud.recover()
+    result = await _submit(hass, flow, CREDENTIALS)
+    assert result["reason"] == reason
 
 
-async def test_reconfigure_generic_error_shows_unknown(
-    hass, enable_custom_integrations
-):
-    entry = _existing_entry(hass)
-    with patch(
-        "custom_components.neakasa_litterbox.config_flow.NeakasaApiClient"
-    ) as mock:
-        mock.return_value.async_login = AsyncMock(
-            side_effect=NeakasaApiClientError("oops")
-        )
-        mock.return_value.async_close = AsyncMock(return_value=None)
-        result = await entry.start_reconfigure_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], user_input=NEW_INPUT
-        )
-    assert result["type"] == FlowResultType.FORM
-    assert result["errors"]["base"] == "unknown"
+async def test_the_integration_can_be_set_up_without_entries(hass):
+    assert await async_setup_component(hass, DOMAIN, {})

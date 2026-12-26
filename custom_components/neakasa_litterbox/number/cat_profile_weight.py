@@ -1,17 +1,16 @@
 """Profile weight number entity for a cat linked to a Neakasa litter box."""
 
-from __future__ import annotations
-
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.const import UnitOfMass
 from homeassistant.helpers.entity import EntityCategory
 
-from ..cat_profile_weight import (
+from ..cats import (
     async_save_cat_weight,
     cat_weight_unit,
     normalize_weight_unit,
 )
-from ..entity import NeakasaCatEntity
+from ..const import MAX_CAT_WEIGHT, MIN_CAT_WEIGHT
+from ..entities import NeakasaCatEntity
 
 
 class NeakasaCatProfileWeightNumber(NeakasaCatEntity, NumberEntity):
@@ -21,8 +20,8 @@ class NeakasaCatProfileWeightNumber(NeakasaCatEntity, NumberEntity):
     _attr_device_class = NumberDeviceClass.WEIGHT
     _attr_entity_category = EntityCategory.CONFIG
     _attr_mode = NumberMode.BOX
-    _attr_native_min_value = 0.1
-    _attr_native_max_value = 100
+    _attr_native_min_value = MIN_CAT_WEIGHT
+    _attr_native_max_value = MAX_CAT_WEIGHT
     _attr_native_step = 0.1
 
     @property
@@ -47,14 +46,10 @@ class NeakasaCatProfileWeightNumber(NeakasaCatEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Save the new weight to the cat's profile."""
-        snapshot = self.snapshot
-        cat = self.cat
-        if snapshot is None or cat is None:
-            return
         await async_save_cat_weight(
             self.coordinator.config_entry,
-            snapshot,
-            cat,
+            self.device_name,
+            self.cat_id,
             round(value, 2),
             cat_weight_unit(self.native_unit_of_measurement),
         )

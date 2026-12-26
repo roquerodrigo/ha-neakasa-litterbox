@@ -1,61 +1,31 @@
-"""Button platform for Neakasa Litterbox."""
-
-from __future__ import annotations
+"""Button platform for neakasa_litterbox."""
 
 from typing import TYPE_CHECKING
 
-from homeassistant.core import callback
+from homeassistant.const import Platform
 
+from ..entities import NeakasaEntityAdder
 from .clean_now import NeakasaCleanNowButton
 from .level_now import NeakasaLevelNowButton
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.entity import Entity
-    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-    from ..coordinator import (
-        NeakasaDataUpdateCoordinator,
-    )
-    from ..data import NeakasaConfigEntry, NeakasaPayload
+    from ..models import NeakasaConfigEntry
 
-
-__all__ = ["NeakasaCleanNowButton", "NeakasaLevelNowButton"]
-
-
-def _device_entities(
-    coordinator: NeakasaDataUpdateCoordinator,
-    iot_id: str,
-) -> list[Entity]:
-    """Return the per-device button entities."""
-    return [
-        NeakasaCleanNowButton(coordinator, iot_id),
-        NeakasaLevelNowButton(coordinator, iot_id),
-    ]
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,  # noqa: ARG001
+    hass: HomeAssistant,  # noqa: ARG001 -- part of the signature Home Assistant calls
     entry: NeakasaConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up button entities, dynamically tracking new devices."""
-    coordinator = entry.runtime_data.coordinator
-    known_devices: set[str] = set()
-
-    @callback
-    def _async_check_new() -> None:
-        payload: NeakasaPayload | None = coordinator.data
-        if payload is None:
-            return
-        new: list[Entity] = []
-        for snap in payload.devices.values():
-            iot_id = snap.device["iot_id"]
-            if iot_id not in known_devices:
-                known_devices.add(iot_id)
-                new.extend(_device_entities(coordinator, iot_id))
-        if new:
-            async_add_entities(new)
-
-    entry.async_on_unload(coordinator.async_add_listener(_async_check_new))
-    _async_check_new()
+    """Set up the buttons of each litter box, and of the ones to come."""
+    NeakasaEntityAdder(
+        entry,
+        Platform.BUTTON,
+        async_add_entities,
+        device_entities=(NeakasaCleanNowButton, NeakasaLevelNowButton),
+    ).async_start()
