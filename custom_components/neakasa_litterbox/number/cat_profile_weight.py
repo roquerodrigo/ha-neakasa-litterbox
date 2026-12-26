@@ -9,6 +9,7 @@ from ..cats import (
     cat_weight_unit,
     normalize_weight_unit,
 )
+from ..const import MAX_CAT_WEIGHT, MIN_CAT_WEIGHT
 from ..entities import NeakasaCatEntity
 
 
@@ -19,8 +20,8 @@ class NeakasaCatProfileWeightNumber(NeakasaCatEntity, NumberEntity):
     _attr_device_class = NumberDeviceClass.WEIGHT
     _attr_entity_category = EntityCategory.CONFIG
     _attr_mode = NumberMode.BOX
-    _attr_native_min_value = 0.1
-    _attr_native_max_value = 100
+    _attr_native_min_value = MIN_CAT_WEIGHT
+    _attr_native_max_value = MAX_CAT_WEIGHT
     _attr_native_step = 0.1
 
     @property

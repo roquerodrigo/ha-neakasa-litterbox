@@ -14,9 +14,9 @@ class NeakasaCalibrateSandNumber(NeakasaDeviceEntity, NumberEntity):
     _attr_icon = "mdi:tune-variant"
     _attr_entity_category = EntityCategory.CONFIG
     _attr_native_unit_of_measurement = PERCENTAGE
-    _attr_native_min_value = 0
+    _attr_native_min_value = 1
     _attr_native_max_value = 100
-    _attr_native_step = 10
+    _attr_native_step = 1
     _attr_mode = NumberMode.SLIDER
 
     @property

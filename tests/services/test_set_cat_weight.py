@@ -2,6 +2,7 @@ import probatio
 import pytest
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.service import async_get_all_descriptions
 
 from custom_components.neakasa_litterbox.const import DOMAIN
 
@@ -31,7 +32,9 @@ async def _call(hass, device_id: str, weight: float = 4.8, unit: str = "kg") -> 
     )
 
 
-@pytest.mark.parametrize(("weight", "unit"), [(4.8, "kg"), (10.6, "lb")])
+@pytest.mark.parametrize(
+    ("weight", "unit"), [(4.8, "kg"), (10.6, "lb"), (0.1, "kg"), (100, "lb")]
+)
 async def test_saves_the_weight_and_reads_the_profile_back(
     hass, local_day, cloud, device_ids, weight, unit
 ):
@@ -62,7 +65,9 @@ async def test_refuses_a_cat_the_cloud_no_longer_reports(hass, cloud, device_ids
     assert not cloud.requests
 
 
-@pytest.mark.parametrize(("weight", "unit"), [(0, "kg"), (-1.5, "kg"), (4.8, "g")])
+@pytest.mark.parametrize(
+    ("weight", "unit"), [(0.09, "kg"), (100.1, "lb"), (-1.5, "kg"), (4.8, "g")]
+)
 async def test_refuses_an_impossible_weight(hass, cloud, device_ids, weight, unit):
     with pytest.raises(probatio.Invalid):
         await _call(hass, device_ids["cat"], weight, unit)
@@ -73,3 +78,13 @@ async def test_the_action_outlives_the_entry(hass, loaded_entry, device_ids):
     await hass.config_entries.async_unload(loaded_entry.entry_id)
     with pytest.raises(ServiceValidationError):
         await _call(hass, device_ids["cat"])
+
+
+async def test_the_selector_the_action_and_the_entity_have_the_same_limits(
+    hass, loaded_entry
+):
+    descriptions = await async_get_all_descriptions(hass)
+    selector = descriptions[DOMAIN]["set_cat_weight"]["fields"]["weight"]["selector"]
+    entity = hass.states.get("number.neakasa_m1_whiskers_weight")
+    assert (selector["number"]["min"], selector["number"]["max"]) == (0.1, 100)
+    assert (entity.attributes["min"], entity.attributes["max"]) == (0.1, 100)
