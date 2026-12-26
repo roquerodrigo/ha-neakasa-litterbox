@@ -1,13 +1,14 @@
-"""Neakasa Litterbox API client (wraps the neakasa-litterbox-sdk)."""
+"""Client of the Neakasa cloud, over the neakasa-litterbox-sdk."""
 
+import asyncio
 import contextlib
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from typing import TYPE_CHECKING, Literal
 
 from neakasa_litterbox_sdk import (
     ApiError,
     AuthenticationError,
-    InvalidCredentialsError,
+    GatewayTimeoutError,
     NeakasaClient,
     NeakasaError,
     Region,
@@ -20,25 +21,12 @@ from .exceptions import (
     NeakasaApiClientCommunicationError,
     NeakasaApiClientDeviceBusyError,
     NeakasaApiClientError,
-    NeakasaApiClientSessionExpiredError,
+    NeakasaApiClientSessionRejectedError,
+    NeakasaApiClientSignInFailedError,
 )
 
-# The cloud rejects a property readback with this code while the box is
-# mid-cycle (cleaning/restoring/leveling). It's expected and transient,
-# so it gets its own error type the coordinator can keep-last on.
-_DEVICE_BUSY_CODE = 29003
-
-# The cloud gateway answers with this code (gateway.hsf.invoke.timeout) when
-# its own backend does not respond in time. The same call normally succeeds
-# moments later, so it is retried like a network failure.
-_GATEWAY_TIMEOUT_CODE = 20056
-
-# The account listing also returns other Neakasa/Neabot products (e.g. robot
-# vacuums); the catbox endpoints reject them, so only this category is kept.
-_LITTER_BOX_CATEGORY_KEY = "CatLitter"
-
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import AsyncIterator, Callable, Iterator
 
     from neakasa_litterbox_sdk import (
         Cat,
@@ -49,81 +37,167 @@ if TYPE_CHECKING:
         ToiletRecord,
     )
 
+_REQUEST_TIMEOUT_SECONDS = 10.0
 
-@contextmanager
-def _translate_errors() -> Iterator[None]:
-    """Map SDK exceptions to the integration's hierarchy."""
-    try:
-        yield
-    except SessionExpiredError as exc:
-        raise NeakasaApiClientSessionExpiredError(str(exc)) from exc
-    except (InvalidCredentialsError, AuthenticationError) as exc:
-        raise NeakasaApiClientAuthenticationError(str(exc)) from exc
-    except TransportError as exc:
-        raise NeakasaApiClientCommunicationError(str(exc)) from exc
-    except ApiError as exc:
-        if exc.code == _DEVICE_BUSY_CODE:
-            raise NeakasaApiClientDeviceBusyError(str(exc)) from exc
-        if exc.code == _GATEWAY_TIMEOUT_CODE:
-            raise NeakasaApiClientCommunicationError(str(exc)) from exc
-        raise NeakasaApiClientError(str(exc)) from exc
-    except NeakasaError as exc:
-        raise NeakasaApiClientError(str(exc)) from exc
+# The cloud does not read the status of a box in the middle of a cycle.
+_DEVICE_BUSY_CODE = 29003
+
+# The account also lists other Neakasa and Neabot products, such as robot
+# vacuums, which the endpoints of the litter boxes refuse.
+_LITTER_BOX_CATEGORY_KEY = "CatLitter"
 
 
 class NeakasaApiClient:
-    """Async client for the Neakasa cloud, wrapping the SDK NeakasaClient."""
+    """
+    Client of the Neakasa cloud.
+
+    A session has two parts: the sign-in, which the requests about cats and visits
+    use, and a token of the IoT gateway, which the others use. The SDK renews the
+    token on its own when the gateway rejects it, and signs in again when that
+    fails. Signing in drops the session of the mobile app, and the cloud can lock an
+    account that does it too often. So the requests to the gateway take turns, for
+    the second of two rejected ones to find the token already renewed, and after the
+    credentials were refused the client sends nothing else: the same ones would be
+    refused again.
+    """
 
     def __init__(
         self,
         username: str,
         password: str,
         region: str,
-        timeout: float = 10.0,
         session_listener: Callable[[LoginResult | None], None] | None = None,
     ) -> None:
         """
-        Build a client bound to ``region`` (US/EU/AP).
+        Build a client bound to ``region``.
 
-        ``session_listener`` receives the session after every call, because
-        the SDK replaces it on its own whenever the cloud rejects a token.
+        ``session_listener`` receives the session after every request, because the
+        SDK can replace it in any of them.
         """
         try:
             sdk_region = Region[region.upper()]
-        except KeyError as exc:
+        except KeyError as exception:
             msg = f"Unknown Neakasa region: {region}"
-            raise NeakasaApiClientError(msg) from exc
+            raise NeakasaApiClientError(msg) from exception
         self._client = NeakasaClient(
             email=username,
             password=password,
             region=sdk_region,
-            timeout=timeout,
+            timeout=_REQUEST_TIMEOUT_SECONDS,
         )
         self._session_listener = session_listener
+        self._session_lock = asyncio.Lock()
+        self._sign_in_attempts = 0
+        self._completed_session: LoginResult | None = None
+        self._refusal: str | None = None
+
+    @property
+    def has_session(self) -> bool:
+        """Whether there is a session to send requests with, valid or not."""
+        session = self._client.login_result
+        return session is not None and bool(session.iot_token)
+
+    @property
+    def sign_in_attempts(self) -> int:
+        """
+        A number that grows with every sign-in, by this client or by the SDK.
+
+        It grows whether the sign-in worked or not.
+        """
+        return self._sign_in_attempts
 
     async def async_login(self, cached: LoginResult | None = None) -> None:
-        """Resume the ``cached`` session, or sign in afresh without one."""
-        with self._calling_cloud():
-            await self._client.login(cached=cached)
+        """Resume the ``cached`` session, or sign in without one."""
+        async with self._session_lock:
+            self._raise_if_refused()
+            if cached is None or not cached.iot_token:
+                self._sign_in_attempts += 1
+            try:
+                with self._reporting_session():
+                    await self._client.login(cached=cached)
+            except AuthenticationError as exception:
+                # The SDK keeps the session as soon as the credentials are accepted,
+                # so with one the refusal is about the gateway.
+                if self._client.login_result is None:
+                    self._refusal = str(exception)
+                    raise NeakasaApiClientAuthenticationError(
+                        self._refusal
+                    ) from exception
+                raise NeakasaApiClientSignInFailedError(str(exception)) from exception
+            except (NeakasaError, ValueError) as exception:
+                raise _translated(exception) from exception
+
+    async def async_sign_in_again(self) -> None:
+        """
+        Replace the session, or complete the one a failed sign-in left behind.
+
+        The credentials were accepted for a session that only lacks the token of the
+        gateway, so that is all it asks for, once.
+        """
+        session = self._client.login_result
+        if self.has_session or session is self._completed_session:
+            session = None
+        self._completed_session = session
+        await self.async_login(cached=session)
 
     @contextmanager
-    def _calling_cloud(self) -> Iterator[None]:
-        """Translate SDK errors and report the session the call left behind."""
+    def _reporting_session(self) -> Iterator[None]:
+        """Report the session a request leaves behind, failed or not."""
         try:
-            with _translate_errors():
-                yield
+            yield
         finally:
             if self._session_listener is not None:
                 self._session_listener(self._client.login_result)
 
+    @contextmanager
+    def _requesting(self) -> Iterator[None]:
+        """Translate the errors of a request and notice a sign-in of the SDK."""
+        self._raise_if_refused()
+        user_token = self._user_token
+        try:
+            with self._reporting_session():
+                yield
+        except (NeakasaError, ValueError) as exception:
+            if not _failed_to_renew(exception):
+                raise _translated(exception) from exception
+            self._sign_in_attempts += 1
+            if (
+                isinstance(exception, AuthenticationError)
+                and self._user_token == user_token
+            ):
+                self._refusal = str(exception)
+                raise NeakasaApiClientAuthenticationError(self._refusal) from exception
+            raise NeakasaApiClientSignInFailedError(str(exception)) from exception
+        finally:
+            if self._user_token != user_token:
+                self._sign_in_attempts += 1
+
+    def _raise_if_refused(self) -> None:
+        """Refuse to go on with credentials the cloud refused."""
+        if self._refusal is not None:
+            raise NeakasaApiClientAuthenticationError(self._refusal)
+
+    @asynccontextmanager
+    async def _requesting_gateway(self) -> AsyncIterator[None]:
+        """Send one request at a time, for the reasons in the docstring of the class."""
+        async with self._session_lock:
+            with self._requesting():
+                yield
+
+    @property
+    def _user_token(self) -> str | None:
+        """What changes with every sign-in, unlike the token of the gateway."""
+        session = self._client.login_result
+        return None if session is None else session.user_token
+
     async def async_close(self) -> None:
-        """Tear down the underlying session, swallowing SDK errors."""
+        """Close the connections."""
         with contextlib.suppress(NeakasaError):
             await self._client.close()
 
     async def async_list_devices(self) -> list[Device]:
         """Return every litter box bound to the authenticated account."""
-        with self._calling_cloud():
+        async with self._requesting_gateway():
             devices = await self._client.list_devices()
         return [
             device
@@ -133,12 +207,12 @@ class NeakasaApiClient:
 
     async def async_get_status(self, device_name: str) -> DeviceStatus:
         """Return the live status snapshot for a device."""
-        with self._calling_cloud():
+        async with self._requesting_gateway():
             return await self._client.get_status(device_name)
 
     async def async_list_cats(self, device_name: str) -> list[Cat]:
         """Return the cat profiles attached to a device."""
-        with self._calling_cloud():
+        with self._requesting():
             return await self._client.list_cats(device_name)
 
     async def async_set_cat_weight(
@@ -150,8 +224,12 @@ class NeakasaApiClient:
         unit: Literal["kg", "lb"],
         zone_seconds: int,
     ) -> None:
-        """Save ``weight`` to a cat's profile, leaving its other fields intact."""
-        with self._calling_cloud():
+        """
+        Save ``weight`` to a cat's profile, leaving its other fields intact.
+
+        It takes its turn too, or it could find no session during a sign-in.
+        """
+        async with self._requesting_gateway():
             await self._client.set_cat_weight(
                 device_name,
                 cat_id,
@@ -167,46 +245,75 @@ class NeakasaApiClient:
         end_time: int,
     ) -> list[ToiletRecord]:
         """Return raw toilet records in the given epoch-seconds window."""
-        with self._calling_cloud():
+        with self._requesting():
             return await self._client.get_toilet_records(
                 device_name, start_time, end_time
             )
 
     async def async_start_clean(self, device_name: str) -> None:
         """Trigger a manual clean cycle."""
-        with self._calling_cloud():
+        async with self._requesting_gateway():
             await self._client.start_clean(device_name)
 
     async def async_start_level(self, device_name: str) -> None:
         """Trigger a manual sand-level operation."""
-        with self._calling_cloud():
+        async with self._requesting_gateway():
             await self._client.start_level(device_name)
 
     async def async_calibrate_sand(self, device_name: str, percent: int) -> None:
-        """Calibrate the sand sensor to ``percent`` (0-100)."""
-        with self._calling_cloud():
+        """Tell the box that its sand is at ``percent``, from 1 to 100."""
+        async with self._requesting_gateway():
             await self._client.calibrate_sand(device_name, percent)
 
     async def async_set_auto_clean(self, device_name: str, *, enabled: bool) -> None:
         """Enable or disable automatic cleaning."""
-        with self._calling_cloud():
+        async with self._requesting_gateway():
             await self._client.set_auto_clean(device_name, enabled)
 
     async def async_set_auto_level(self, device_name: str, *, enabled: bool) -> None:
         """Enable or disable automatic levelling."""
-        with self._calling_cloud():
+        async with self._requesting_gateway():
             await self._client.set_auto_level(device_name, enabled)
 
     async def async_set_silent_mode(self, device_name: str, *, enabled: bool) -> None:
         """Enable or disable silent mode."""
-        with self._calling_cloud():
+        async with self._requesting_gateway():
             await self._client.set_silent_mode(device_name, enabled)
 
     async def async_set_child_lock(self, device_name: str, *, enabled: bool) -> None:
         """Enable or disable the child lock."""
-        with self._calling_cloud():
+        async with self._requesting_gateway():
             await self._client.set_child_lock(device_name, enabled)
 
     def watch_status(self) -> StatusStream:
-        """Return a fresh MQTT status stream (caller starts/stops it)."""
+        """Return a new push stream, which the caller starts and stops."""
         return self._client.watch_status()
+
+
+def _failed_to_renew(exception: Exception) -> bool:
+    """
+    Tell whether the SDK failed while it renewed a rejected token.
+
+    It renews inside the handler of the rejection, so Python links the two errors.
+    An error that comes out of there means that the SDK also tried to sign in.
+    """
+    context = exception.__context__
+    while context is not None:
+        if isinstance(context, SessionExpiredError):
+            return True
+        context = context.__context__
+    return False
+
+
+def _translated(exception: NeakasaError | ValueError) -> NeakasaApiClientError:
+    """Return the error of the integration for one of the SDK."""
+    message = str(exception)
+    if isinstance(exception, AuthenticationError):
+        return NeakasaApiClientSessionRejectedError(message)
+    if isinstance(exception, (TransportError, GatewayTimeoutError)):
+        return NeakasaApiClientCommunicationError(message)
+    if isinstance(exception, ApiError) and exception.code == _DEVICE_BUSY_CODE:
+        return NeakasaApiClientDeviceBusyError(message)
+    if isinstance(exception, ValueError):
+        return NeakasaApiClientError(f"Failed to read the answer: {message}")
+    return NeakasaApiClientError(message)

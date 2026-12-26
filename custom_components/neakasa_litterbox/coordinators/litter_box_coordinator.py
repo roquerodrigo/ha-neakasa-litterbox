@@ -1,10 +1,14 @@
-"""DataUpdateCoordinator for neakasa_litterbox."""
+"""Coordinator that polls the litter boxes of an account."""
 
 import asyncio
 from typing import TYPE_CHECKING
 
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+    UpdateFailedUnreachable,
+)
 from homeassistant.util import dt as dt_util
 
 from ..api import (
@@ -12,6 +16,8 @@ from ..api import (
     NeakasaApiClientCommunicationError,
     NeakasaApiClientDeviceBusyError,
     NeakasaApiClientError,
+    NeakasaApiClientSessionRejectedError,
+    NeakasaApiClientSignInFailedError,
 )
 from ..const import DOMAIN, LOGGER
 from ..models import NeakasaPayload
@@ -26,13 +32,17 @@ if TYPE_CHECKING:
     from ..api import NeakasaApiClient
     from ..models import NeakasaConfigEntry, NeakasaDeviceSnapshot
 
-
 _TRANSIENT_RETRY_ATTEMPTS = 3
 _TRANSIENT_RETRY_BASE_DELAY = 2.0
 
 
-class NeakasaLitterBoxCoordinator(DataUpdateCoordinator[NeakasaPayload]):
-    """Polls Neakasa devices and aggregates per-device snapshots."""
+class NeakasaLitterBoxCoordinator(DataUpdateCoordinator["NeakasaPayload"]):
+    """
+    Poll the litter boxes, their cats and their activity history.
+
+    The cloud can lock an account that signs in too often, so a poll signs in at most
+    once, and after a sign-in that did not help only the scheduled polls try again.
+    """
 
     config_entry: NeakasaConfigEntry
 
@@ -55,92 +65,163 @@ class NeakasaLitterBoxCoordinator(DataUpdateCoordinator[NeakasaPayload]):
         )
         self._client = client
         self._statistics_lookback = statistics_lookback
+        # Shorter than the interval, which Home Assistant rounds down.
+        self._sign_in_pause = scan_interval.total_seconds() / 2
+        self._failures_in_a_row = 0
+        self._paused_until = 0.0
+        self._last_failure: NeakasaApiClientError | None = None
 
     async def _async_update_data(self) -> NeakasaPayload:
-        """
-        Fetch devices, status, cats and records in parallel per device.
+        """Fetch everything, tolerating a single failure."""
+        now = self.hass.loop.time()
+        if self._last_failure is not None and now < self._paused_until:
+            return self._last_known_or_raise(self._last_failure)
+        sign_in_attempts = self._client.sign_in_attempts
+        try:
+            payload = await self._async_fetch_signing_in_once(sign_in_attempts)
+        except NeakasaApiClientError as exception:
+            if self._client.sign_in_attempts != sign_in_attempts:
+                self._paused_until = now + self._sign_in_pause
+            self._last_failure = exception
+            self._failures_in_a_row += 1
+            return self._last_known_or_raise(exception)
+        self._failures_in_a_row = 0
+        self._last_failure = None
+        return payload
 
-        Transient transport errors (DNS hiccups, TLS handshake retries
-        against the cloud, gateway timeouts) get one or two short retries
-        instead of immediately marking entities unavailable until the next
-        10-min scan window. Any auth-shaped rejection buys one silent sign-in:
-        the cloud drops the session whenever the account signs in
-        elsewhere (the mobile app, another client), and it also answers
-        server-side failures such as code 1001 ("SystemError") with
-        codes the SDK cannot tell apart from auth errors. Only a refused
-        sign-in proves the stored credentials wrong and starts a reauth;
-        a rejection that outlives a successful sign-in is a cloud fault.
+    async def _async_fetch_signing_in_once(
+        self, sign_in_attempts: int
+    ) -> NeakasaPayload:
         """
-        client = self._client
-        transport_failures = 0
-        signed_in_again = False
+        Fetch the litter boxes, retrying what a retry can fix.
+
+        A rejected session is replaced and the fetch repeated, once, and only when the
+        SDK did not just replace it on its own. A session that a failed sign-in left
+        unusable is replaced first. A network failure is tried again a few times, but
+        not after a sign-in, since the SDK could need another one.
+        """
+        # The setup of the entry has just signed in, when there was no stored session.
+        may_sign_in = self.data_or_none is not None or sign_in_attempts == 0
+        was_rejected = False
+        network_failures = 0
+        if not self._client.has_session:
+            await self._client.async_sign_in_again()
         while True:
             try:
-                devices = await client.async_list_devices()
-                snapshots = await asyncio.gather(
-                    *(self._fetch_device_snapshot(device) for device in devices),
-                )
-            except NeakasaApiClientAuthenticationError as exc:
-                if signed_in_again:
-                    raise UpdateFailed(str(exc)) from exc
-                signed_in_again = True
-                LOGGER.debug("Cloud rejected the session (%s); signing in again", exc)
-                await self._async_sign_in_again()
-                continue
-            except NeakasaApiClientDeviceBusyError as exc:
-                # Device is mid-cycle; the cloud refuses the readback. Keep
-                # the last snapshot available — MQTT pushes overlay the live
-                # operating_state — instead of flapping entities to
-                # unavailable. First-ever poll has nothing to fall back on.
-                if self.data is not None:
-                    LOGGER.debug(
-                        "Device busy mid-cycle; keeping last snapshot (%s)", exc
-                    )
-                    return self.data
-                raise UpdateFailed(str(exc)) from exc
-            except NeakasaApiClientCommunicationError as exc:
-                transport_failures += 1
-                if transport_failures >= _TRANSIENT_RETRY_ATTEMPTS:
-                    raise UpdateFailed(str(exc)) from exc
-                delay = _TRANSIENT_RETRY_BASE_DELAY * (2 ** (transport_failures - 1))
-                LOGGER.debug(
-                    "Transient comms error on attempt %d/%d (%s); retry in %.1fs",
-                    transport_failures,
-                    _TRANSIENT_RETRY_ATTEMPTS,
-                    exc,
-                    delay,
-                )
+                return await self._async_fetch()
+            except NeakasaApiClientSessionRejectedError as exception:
+                if was_rejected:
+                    raise
+                was_rejected = True
+                LOGGER.debug("The cloud rejected the session: %s", exception)
+                if may_sign_in and self._client.sign_in_attempts == sign_in_attempts:
+                    await self._client.async_sign_in_again()
+            except NeakasaApiClientCommunicationError as exception:
+                network_failures += 1
+                if (
+                    network_failures == _TRANSIENT_RETRY_ATTEMPTS
+                    or self._client.sign_in_attempts != sign_in_attempts
+                ):
+                    raise
+                delay = _TRANSIENT_RETRY_BASE_DELAY * 2 ** (network_failures - 1)
+                LOGGER.debug("Trying again in %.0f s: %s", delay, exception)
                 await asyncio.sleep(delay)
-                continue
-            except NeakasaApiClientError as exc:
-                raise UpdateFailed(str(exc)) from exc
-            return NeakasaPayload(
-                devices={snap.device.iot_id: snap for snap in snapshots},
-            )
 
-    async def _async_sign_in_again(self) -> None:
-        """Re-establish the cloud session with the credentials on the entry."""
-        client = self._client
+    async def _async_fetch(self) -> NeakasaPayload:
+        """
+        Fetch the litter boxes, one after the other.
+
+        Two requests to the gateway that failed at the same time would make the SDK
+        sign in twice.
+        """
         try:
-            await client.async_login()
-        except NeakasaApiClientAuthenticationError as exc:
-            raise ConfigEntryAuthFailed(str(exc)) from exc
-        except NeakasaApiClientError as exc:
-            raise UpdateFailed(str(exc)) from exc
+            return NeakasaPayload(
+                devices={
+                    device.iot_id: await self._async_fetch_device(device)
+                    for device in await self._client.async_list_devices()
+                }
+            )
+        except NeakasaApiClientDeviceBusyError as exception:
+            last_known: NeakasaPayload | None = self.data
+            if last_known is None:
+                raise
+            LOGGER.debug("Serving the last known data during a cycle: %s", exception)
+            return last_known
 
-    async def _fetch_device_snapshot(
-        self,
-        device: Device,
-    ) -> NeakasaDeviceSnapshot:
-        """Fetch status + cats + records for a single device in parallel."""
-        client = self._client
+    async def _async_fetch_device(self, device: Device) -> NeakasaDeviceSnapshot:
+        """
+        Fetch the status, the cats and the activity history of a litter box.
+
+        A failure waits for the other requests: one still in flight while the session
+        is replaced would be rejected too, and could sign in again.
+        """
         end_time = int(dt_util.utcnow().timestamp())
         start_time = end_time - int(self._statistics_lookback.total_seconds())
-
         status, cats, records = await asyncio.gather(
-            client.async_get_status(device.device_name),
-            client.async_list_cats(device.device_name),
-            client.async_get_toilet_records(device.device_name, start_time, end_time),
+            self._client.async_get_status(device.device_name),
+            self._client.async_list_cats(device.device_name),
+            self._client.async_get_toilet_records(
+                device.device_name, start_time, end_time
+            ),
+            return_exceptions=True,
         )
-
+        if (
+            isinstance(status, BaseException)
+            or isinstance(cats, BaseException)
+            or isinstance(records, BaseException)
+        ):
+            raise _worst_failure(
+                [
+                    result
+                    for result in (status, cats, records)
+                    if isinstance(result, BaseException)
+                ]
+            )
         return build_snapshot(device, status, cats, records)
+
+    def _last_known_or_raise(self, exception: NeakasaApiClientError) -> NeakasaPayload:
+        """
+        Serve the last known data after a single failure.
+
+        It is usually a blip, and raising at once would make every entity unavailable
+        until the next poll. Before the first good poll there is nothing to serve, and
+        refused credentials need the user at once.
+        """
+        if isinstance(exception, NeakasaApiClientAuthenticationError):
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="invalid_auth",
+            ) from exception
+        last_known: NeakasaPayload | None = self.data
+        if last_known is not None and self._failures_in_a_row == 1:
+            LOGGER.debug("Serving the last known data: %s", exception)
+            return last_known
+        # An unreachable cloud is logged as information, anything else as an error.
+        failure = (
+            UpdateFailedUnreachable
+            if isinstance(exception, NeakasaApiClientCommunicationError)
+            else UpdateFailed
+        )
+        raise failure(
+            translation_domain=DOMAIN,
+            translation_key="update_failed",
+            translation_placeholders={"error": str(exception)},
+        ) from exception
+
+
+def _worst_failure(failures: list[BaseException]) -> BaseException:
+    """
+    Return the failure of simultaneous requests that says the most.
+
+    A sign-in that already failed comes before a rejected session, which would lead
+    to another one, and both before anything else.
+    """
+    for kind in (
+        NeakasaApiClientAuthenticationError,
+        NeakasaApiClientSignInFailedError,
+        NeakasaApiClientSessionRejectedError,
+    ):
+        for failure in failures:
+            if isinstance(failure, kind):
+                return failure
+    return failures[0]

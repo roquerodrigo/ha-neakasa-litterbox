@@ -20,7 +20,7 @@ from neakasa_litterbox_sdk.auth.transport import HttpTransport
 from neakasa_litterbox_sdk.crypto import aes_encrypt_with_boot_key, md5_double_hex
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 USERNAME = "user@example.com"
 PASSWORD = "test-password"
@@ -165,6 +165,8 @@ class FakeCloud:
         self._failures: dict[str, list[Exception | int]] = {}
         self._gates: dict[str, asyncio.Event] = {}
         self.asked: dict[str, asyncio.Event] = {}
+        # What happens right after the first good answer to a request.
+        self.gateway_answered: dict[str, Callable[[], None]] = {}
 
     @property
     def logins(self) -> int:
@@ -269,7 +271,8 @@ class FakeCloud:
             return None
         failure = failures.pop(0)
         if isinstance(failure, Exception):
-            raise failure
+            # A new one each time, since Python links each error to what it interrupts.
+            raise type(failure)(*failure.args)
         return failure
 
     def _issue(self, kind: str) -> str:
@@ -339,7 +342,9 @@ class FakeCloud:
             code = IOT_TOKEN_REJECTED
         if code is not None:
             return {"code": code, "message": "rejected"}
-        return {"code": 200, "data": self._gateway_data(name, payload)}
+        data = self._gateway_data(name, payload)
+        self.gateway_answered.pop(name, lambda: None)()
+        return {"code": 200, "data": data}
 
     def _gateway_data(self, name: str, payload: dict) -> dict | None:
         if name == "region":

@@ -1,10 +1,11 @@
-from datetime import UTC, datetime
+import asyncio
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.neakasa_litterbox.const import DOMAIN
 
@@ -15,6 +16,12 @@ if TYPE_CHECKING:
 
 CREDENTIALS = {"username": USERNAME, "password": PASSWORD, "region": "us"}
 UNIQUE_ID = "user_example_com"
+
+
+async def settle() -> None:
+    """Let the background tasks run, without waiting for the push stream to end."""
+    for _ in range(50):
+        await asyncio.sleep(0)
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +46,8 @@ def retry_at_once() -> Generator:
 
 
 @pytest.fixture
-def cloud() -> Generator[FakeCloud]:
+def cloud(freezer) -> Generator[FakeCloud]:
+    """Answer in place of the network, with a clock that only the tests move."""
     with FakeCloud().online() as fake_cloud:
         yield fake_cloud
 
@@ -73,6 +81,24 @@ def poll(hass, loaded_entry):
             await hass.async_block_till_done()
 
     return _poll
+
+
+@pytest.fixture
+def pass_time(hass, freezer):
+    """
+    Move the clock and let what it triggers run.
+
+    The background tasks are not awaited, since the push stream never ends.
+    """
+
+    async def _pass_time(delay: timedelta) -> None:
+        freezer.tick(delay)
+        async_fire_time_changed(hass)
+        for _ in range(50):
+            await asyncio.sleep(0)
+        await hass.async_block_till_done()
+
+    return _pass_time
 
 
 @pytest.fixture

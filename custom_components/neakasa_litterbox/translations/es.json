@@ -146,6 +146,15 @@
         }
     },
     "exceptions": {
+        "invalid_auth": {
+            "message": "La nube de Neakasa rechazó el correo electrónico y la contraseña."
+        },
+        "sign_in_failed": {
+            "message": "No se pudo iniciar sesión en la nube de Neakasa: {error}"
+        },
+        "update_failed": {
+            "message": "No se pudieron actualizar los areneros: {error}"
+        },
         "not_a_cat": {
             "message": "{device_name} no es un gato registrado en la nube de Neakasa."
         },
