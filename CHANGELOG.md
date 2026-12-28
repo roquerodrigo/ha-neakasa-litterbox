@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.1.0](https://github.com/roquerodrigo/ha-neakasa-litterbox/compare/v2.0.0...v2.1.0) (2026-12-28)
+
+### New features
+
+- New configuration entities set each litter box to clean after each visit (Smart) or at fixed intervals (Cycle), with an adjustable waiting time. ([#161](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/161))
+
+### Improvements
+
+- The neakasa-litterbox-sdk library is updated to version 0.2.6. ([#161](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/161))
+
 ## [2.0.0](https://github.com/roquerodrigo/ha-neakasa-litterbox/compare/v1.9.0...v2.0.0) (2026-12-26)
 
 This release requires Home Assistant 2026.12.3 or newer and improves the reliability of updates, sign-ins, activity events and cat devices.
