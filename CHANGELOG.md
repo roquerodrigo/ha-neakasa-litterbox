@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.1.1](https://github.com/roquerodrigo/ha-neakasa-litterbox/compare/v2.1.0...v2.1.1) (2026-12-28)
+
+### Bug fixes
+
+- Cat entity ids no longer use the account email instead of the litter box name. Existing ids are unchanged and can be renamed manually. ([#163](https://github.com/roquerodrigo/ha-neakasa-litterbox/pull/163))
+
 ## [2.1.0](https://github.com/roquerodrigo/ha-neakasa-litterbox/compare/v2.0.0...v2.1.0) (2026-12-28)
 
 ### New features
