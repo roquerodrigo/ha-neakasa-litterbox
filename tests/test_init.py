@@ -51,6 +51,7 @@ def _cat_device(hass, entry, identifier=CAT_IDENTIFIER):
 async def test_setup_signs_in_once_and_polls_once(hass, config_entry, cloud):
     await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
+
     assert config_entry.state is ConfigEntryState.LOADED
     counts = cloud.counted()
     assert counts[LOGIN] == 1
@@ -61,6 +62,7 @@ async def test_setup_signs_in_once_and_polls_once(hass, config_entry, cloud):
 async def test_a_reload_resumes_the_session(hass, loaded_entry, cloud):
     await hass.config_entries.async_reload(loaded_entry.entry_id)
     await hass.async_block_till_done()
+
     assert loaded_entry.state is ConfigEntryState.LOADED
     counts = cloud.counted()
     assert not counts.keys() & {LOGIN, *HANDSHAKE}
@@ -71,23 +73,31 @@ async def test_the_session_of_another_account_is_not_resumed(hass, loaded_entry,
     hass.config_entries.async_update_entry(
         loaded_entry, data=CREDENTIALS | {"username": "other@example.com"}
     )
+
     await hass.config_entries.async_reload(loaded_entry.entry_id)
+
     assert cloud.logins == 1
 
 
 async def test_removing_the_entry_deletes_the_session(hass, hass_storage, loaded_entry):
     key = f"{DOMAIN}.{loaded_entry.entry_id}.session"
+
     await hass.config_entries.async_unload(loaded_entry.entry_id)
+
     assert key in hass_storage
+
     await hass.config_entries.async_remove(loaded_entry.entry_id)
     await hass.async_block_till_done()
+
     assert key not in hass_storage
 
 
 async def test_unload(hass, loaded_entry, cloud):
     assert cloud.open_connections
     assert await hass.config_entries.async_unload(loaded_entry.entry_id)
+
     await hass.async_block_till_done()
+
     assert loaded_entry.state is ConfigEntryState.NOT_LOADED
     assert {state.state for state in hass.states.async_all()} == {STATE_UNAVAILABLE}
     assert not cloud.open_connections
@@ -104,11 +114,16 @@ async def test_setup_is_retried_when_the_cloud_is_unreachable(
     hass, config_entry, cloud, request_name
 ):
     cloud.fail(request_name, OFFLINE)
+
     await hass.config_entries.async_setup(config_entry.entry_id)
+
     assert config_entry.state is ConfigEntryState.SETUP_RETRY
     assert not hasattr(config_entry, "runtime_data")
+
     cloud.recover()
+
     await hass.config_entries.async_reload(config_entry.entry_id)
+
     assert config_entry.state is ConfigEntryState.LOADED
 
 
@@ -118,6 +133,7 @@ async def test_setup_starts_reauth_when_the_password_is_wrong(
     cloud.password = "changed"
     await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
+
     assert config_entry.state is ConfigEntryState.SETUP_ERROR
     [flow] = hass.config_entries.flow.async_progress()
     assert flow["context"]["source"] == SOURCE_REAUTH
@@ -127,13 +143,22 @@ async def test_setup_starts_reauth_when_the_password_is_wrong(
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_only_the_platforms_with_commands_take_turns(platform):
     module = import_module(f"custom_components.neakasa_litterbox.{platform}")
-    has_commands = platform in {Platform.BUTTON, Platform.NUMBER, Platform.SWITCH}
+
+    has_commands = platform in {
+        Platform.BUTTON,
+        Platform.NUMBER,
+        Platform.SELECT,
+        Platform.SWITCH,
+    }
+
     assert has_commands == module.PARALLEL_UPDATES
 
 
 async def test_a_cat_is_nested_under_its_litter_box(hass, loaded_entry):
     litter_box = _litter_box_device(hass, loaded_entry)
+
     cat_device = _cat_device(hass, loaded_entry)
+
     assert litter_box.name == "Neakasa M1"
     assert cat_device.parent_device_id == litter_box.id
 
@@ -164,6 +189,7 @@ async def test_a_cat_registered_as_a_full_device_keeps_its_customizations(
     await hass.async_block_till_done()
 
     converted = _cat_device(hass, config_entry)
+
     assert converted.id == cat_device.id
     assert converted.parent_device_id == litter_box.id
     assert converted.name_by_user == "Renamed"
@@ -175,7 +201,9 @@ async def test_a_new_litter_box_appears_without_a_reload(
 ):
     before = len(hass.states.async_all())
     cloud.add_litter_box("iot-id-2", "dn-2", [cat(43, "Luna")])
+
     await poll()
+
     litter_box = _litter_box_device(hass, loaded_entry, "iot-id-2")
     new_cat = _cat_device(hass, loaded_entry, (DOMAIN, "iot-id-2-cat-43"))
     assert new_cat.parent_device_id == litter_box.id
@@ -184,7 +212,9 @@ async def test_a_new_litter_box_appears_without_a_reload(
 
 async def test_other_products_of_the_account_are_left_out(hass, config_entry, cloud):
     cloud.devices.append(device("iot-id-9", "dn-9", categoryKey="RobotCleaner"))
+
     await hass.config_entries.async_setup(config_entry.entry_id)
+
     assert config_entry.state is ConfigEntryState.LOADED
     assert _litter_box_device(hass, config_entry, "iot-id-9") is None
 
@@ -203,21 +233,27 @@ async def test_a_device_that_is_left_out_can_be_deleted(
     litter_box = _litter_box_device(hass, loaded_entry)
     cat_device = _cat_device(hass, loaded_entry)
     cloud.devices = []
+
     await poll()
+
     assert await async_remove_config_entry_device(hass, loaded_entry, litter_box)
     assert await async_remove_config_entry_device(hass, loaded_entry, cat_device)
 
 
 async def test_any_device_of_an_unloaded_entry_can_be_deleted(hass, loaded_entry):
     litter_box = _litter_box_device(hass, loaded_entry)
+
     await hass.config_entries.async_unload(loaded_entry.entry_id)
+
     assert await async_remove_config_entry_device(hass, loaded_entry, litter_box)
 
 
 async def test_an_entry_that_never_loaded_can_be_removed(hass, cloud):
     entry = MockConfigEntry(domain=DOMAIN, data=CREDENTIALS, unique_id="other")
     entry.add_to_hass(hass)
+
     await hass.config_entries.async_remove(entry.entry_id)
+
     assert not hass.config_entries.async_entries(DOMAIN)
 
 
@@ -228,6 +264,7 @@ async def _pauses(hass, entry, pass_time, cloud, minutes: int) -> list[int]:
     for minute in range(1, minutes + 1):
         await pass_time(timedelta(minutes=1))
         signed_in_at += [minute] * cloud.counted()[LOGIN]
+
     return signed_in_at
 
 
@@ -239,16 +276,23 @@ async def test_a_setup_that_signed_in_waits_longer_each_time(
     hass, config_entry, cloud, pass_time, request_name, failure
 ):
     cloud.fail(request_name, failure)
+
     signed_in_at = await _pauses(hass, config_entry, pass_time, cloud, 200)
+
     assert config_entry.state is ConfigEntryState.SETUP_RETRY
     waits = [after - before for before, after in pairwise(signed_in_at)]
     # The timer of a retry has a fraction of a second on top.
     assert [round(wait, -1) for wait in waits] == [10, 20, 40, 60, 60]
+
     cloud.recover()
+
     for _ in range(61):
         await pass_time(timedelta(minutes=1))
+
     assert config_entry.state is ConfigEntryState.LOADED
+
     await hass.config_entries.async_unload(config_entry.entry_id)
+
     cloud.fail(request_name, failure)
     cloud.end_session()
     hass.config_entries.async_update_entry(
@@ -265,7 +309,9 @@ async def test_the_pause_of_a_setup_is_never_shorter_than_the_interval(
         config_entry, options={"scan_interval": 7200}
     )
     cloud.fail(CATS, 1001)
+
     signed_in_at = await _pauses(hass, config_entry, pass_time, cloud, 130)
+
     assert len(signed_in_at) == 2
     assert signed_in_at[-1] >= 120
 
@@ -274,10 +320,15 @@ async def test_a_setup_that_did_not_sign_in_is_retried_soon(
     hass, loaded_entry, cloud, pass_time
 ):
     cloud.fail(DEVICES, OFFLINE)
+
     await hass.config_entries.async_reload(loaded_entry.entry_id)
+
     assert loaded_entry.state is ConfigEntryState.SETUP_RETRY
+
     cloud.recover()
+
     await pass_time(timedelta(seconds=6))
+
     assert loaded_entry.state is ConfigEntryState.LOADED
     assert cloud.logins == 0
 
@@ -287,15 +338,23 @@ async def test_a_setup_during_a_cycle_waits_for_it(
 ):
     """There is nothing to show until the litter box tells its status."""
     cloud.fail(STATUS, DEVICE_BUSY)
+
     await hass.config_entries.async_reload(loaded_entry.entry_id)
+
     assert loaded_entry.state is ConfigEntryState.SETUP_RETRY
+
     cloud.recover()
+
     await pass_time(timedelta(seconds=6))
+
     assert loaded_entry.state is ConfigEntryState.LOADED
 
 
 async def test_unloading_leaves_no_listener(hass, loaded_entry):
     coordinator = loaded_entry.runtime_data.coordinator
+
     assert coordinator._listeners
+
     await hass.config_entries.async_unload(loaded_entry.entry_id)
+
     assert not coordinator._listeners

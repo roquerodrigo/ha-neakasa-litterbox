@@ -114,8 +114,19 @@
             "cat_photo": {"name": "Foto"}
         },
         "number": {
+            "auto_clean_delay": {"name": "Espera após a saída do gato"},
+            "auto_clean_interval": {"name": "Intervalo entre limpezas"},
             "calibrate_sand": {"name": "Calibração de areia"},
             "cat_profile_weight": {"name": "Peso"}
+        },
+        "select": {
+            "auto_clean_mode": {
+                "name": "Modo da limpeza automática",
+                "state": {
+                    "smart": "Inteligente",
+                    "cycle": "Ciclo"
+                }
+            }
         },
         "sensor": {
             "cat_last_visit": {"name": "Última visita"},

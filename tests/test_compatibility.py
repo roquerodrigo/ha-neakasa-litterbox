@@ -33,12 +33,23 @@ ENTITIES = {
     ("button.neakasa_m1_level_now", "level_now", "level_now"),
     ("event.neakasa_m1_activity", "activity", "activity"),
     ("image.neakasa_m1_whiskers_photo", "cat_42_photo", "cat_photo"),
+    (
+        "number.neakasa_m1_delay_after_the_cat_leaves",
+        "auto_clean_delay",
+        "auto_clean_delay",
+    ),
+    (
+        "number.neakasa_m1_interval_between_cleanings",
+        "auto_clean_interval",
+        "auto_clean_interval",
+    ),
     ("number.neakasa_m1_sand_calibration", "calibrate_sand", "calibrate_sand"),
     (
         "number.neakasa_m1_whiskers_weight",
         "cat_42_profile_weight",
         "cat_profile_weight",
     ),
+    ("select.neakasa_m1_auto_clean_mode", "auto_clean_mode", "auto_clean_mode"),
     ("sensor.neakasa_m1_last_visit", "last_visit", "last_visit"),
     ("sensor.neakasa_m1_sand_level", "sand_percent", "sand_percent"),
     ("sensor.neakasa_m1_status", "operating_state", "operating_state"),
@@ -83,6 +94,22 @@ STATES = {
         },
     ),
     "image.neakasa_m1_whiskers_photo": ("2023-11-14T23:00:00+00:00", {}),
+    "number.neakasa_m1_delay_after_the_cat_leaves": (
+        "5",
+        {
+            "device_class": "duration",
+            "icon": "mdi:timer-sand",
+            "min": 1,
+            "max": 60,
+            "step": 1,
+            "mode": "slider",
+            "unit_of_measurement": "min",
+        },
+    ),
+    "number.neakasa_m1_interval_between_cleanings": (
+        "unavailable",
+        {"device_class": "duration", "icon": "mdi:timer-refresh-outline"},
+    ),
     # The minimum and the step are left out, since the litter box never took a 0.
     "number.neakasa_m1_sand_calibration": (
         "60",
@@ -103,6 +130,10 @@ STATES = {
             "mode": "box",
             "unit_of_measurement": "kg",
         },
+    ),
+    "select.neakasa_m1_auto_clean_mode": (
+        "smart",
+        {"icon": "mdi:calendar-clock", "options": ["smart", "cycle"]},
     ),
     "sensor.neakasa_m1_last_visit": (
         "2023-11-14T22:30:00+00:00",
@@ -196,6 +227,7 @@ def stored_session(hass_storage):
             "key": key,
             "data": data,
         }
+
     return session
 
 
@@ -249,7 +281,9 @@ async def test_entities_keep_their_identity(hass, existing_entry):
 
 async def test_devices_keep_their_identity(hass, existing_entry):
     registry = dr.async_get(hass)
+
     litter_box = registry.async_get_device_by_identifier((DOMAIN, IOT_ID), ENTRY_ID)
+
     assert (
         litter_box.name,
         litter_box.manufacturer,
@@ -267,7 +301,9 @@ async def test_devices_keep_their_identity(hass, existing_entry):
 @pytest.mark.parametrize("entity_id", sorted(STATES))
 async def test_state_and_attributes(hass, existing_entry, entity_id):
     value, attributes = STATES[entity_id]
+
     state = hass.states.get(entity_id)
+
     assert state.state == value
     expected = {"attribution": ATTRIBUTION, "icon": None} | attributes
     assert {name: state.attributes.get(name) for name in expected} == expected
@@ -279,6 +315,7 @@ def test_every_entity_has_its_state_pinned():
 
 async def test_the_action_keeps_its_fields(hass, existing_entry):
     descriptions = await async_get_all_descriptions(hass)
+
     [(name, action)] = descriptions[DOMAIN].items()
     assert name == "set_cat_weight"
     assert set(action["fields"]) == {"device_id", "weight", "unit"}
@@ -288,6 +325,7 @@ async def test_the_stored_files_stay_readable(
     hass, hass_storage, existing_entry, stored_session
 ):
     await hass.config_entries.async_unload(ENTRY_ID)
+
     assert hass_storage[SESSION_KEY]["version"] == 1
     assert hass_storage[SESSION_KEY]["data"] == {
         "username": USERNAME,

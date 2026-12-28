@@ -114,8 +114,19 @@
             "cat_photo": {"name": "Photo"}
         },
         "number": {
+            "auto_clean_delay": {"name": "Delay after the cat leaves"},
+            "auto_clean_interval": {"name": "Interval between cleanings"},
             "calibrate_sand": {"name": "Sand calibration"},
             "cat_profile_weight": {"name": "Weight"}
+        },
+        "select": {
+            "auto_clean_mode": {
+                "name": "Auto clean mode",
+                "state": {
+                    "smart": "Smart",
+                    "cycle": "Cycle"
+                }
+            }
         },
         "sensor": {
             "cat_last_visit": {"name": "Last visit"},

@@ -86,7 +86,7 @@ Signing in takes several seconds. `NeakasaSessionStore` persists the SDK's `Logi
 
 ### Commands
 
-Every command goes through `async_run_command`. A switch and the calibration show the new value at once and do not poll: for a moment the cloud still answers with the previous one, and the push stream confirms the change. After a failure it polls, in the background, only when the command may have arrived or the session has to be replaced.
+Every command goes through `async_run_command`. A switch, the cleaning schedule and the calibration show the new value at once and do not poll: for a moment the cloud still answers with the previous one, and the push stream confirms the change. After a failure it polls, in the background, only when the command may have arrived or the session has to be replaced.
 
 It receives a coroutine that already exists, so anything that can refuse the call has to run before the coroutine is created, as the search for the cat in `services/set_cat_weight.py` does.
 

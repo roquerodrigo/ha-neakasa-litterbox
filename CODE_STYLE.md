@@ -55,7 +55,7 @@ PR that satisfies (or removes) a rule.
   | `services/` | one handler per action |
   | `statistics/` | the totals calculated from the activity history |
   | `storage/` | one `Store` per file |
-  | `binary_sensor/`, `button/`, `event/`, `image/`, `number/`, `sensor/`, `switch/` | one entity per file, and `__init__.py` with `PARALLEL_UPDATES` and `async_setup_entry` |
+  | `binary_sensor/`, `button/`, `event/`, `image/`, `number/`, `select/`, `sensor/`, `switch/` | one entity per file, and `__init__.py` with `PARALLEL_UPDATES` and `async_setup_entry` |
 
 - **One top-level class per file, with no exceptions**: entities, models,
   TypedDicts, enums and exceptions. A platform is a package even with a single
