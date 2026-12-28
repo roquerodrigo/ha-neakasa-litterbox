@@ -24,6 +24,8 @@ library.
   seconds.
 - Start a cleaning or leveling cycle, and turn auto clean, auto level, silent
   mode and child lock on or off.
+- Choose whether the box cleans after each visit or at a fixed interval, and how
+  long it waits.
 - Each cat gets its own device, nested under its litter box, with its photo,
   the weight measured on its last visit, and how many times and for how long
   it used the box today.
@@ -104,24 +106,42 @@ integration.
 
 ### Each litter box
 
-| Entity            | Type          | Shows                                                                           |
-|-------------------|---------------|---------------------------------------------------------------------------------|
-| Sand level        | Sensor        | Percentage                                                                      |
-| Status            | Sensor        | Idle, Cleaning, Cleaning interrupted, Restoring, Leveling or Cat appears        |
-| Visits today      | Sensor        | Visits by any cat since midnight                                                |
-| Last visit        | Sensor        | When a cat last used the box                                                    |
-| Needs cleaning    | Binary sensor | On when the box asks for a cleaning, off again once a cleaning runs             |
-| Waste bucket full | Binary sensor | On when the waste bucket needs emptying                                         |
-| Clean now         | Button        | Starts a cleaning cycle                                                         |
-| Level now         | Button        | Starts a leveling cycle                                                         |
-| Auto clean        | Switch        | Configuration                                                                   |
-| Auto level        | Switch        | Configuration                                                                   |
-| Silent mode       | Switch        | Configuration                                                                   |
-| Child lock        | Switch        | Configuration                                                                   |
-| Sand calibration  | Number        | Configuration. Tells the box how full the sand is, from 1 to 100 %                |
-| Activity          | Event         | Each visit, cleaning and leveling, see Events below                             |
+| Entity                     | Type          | Shows                                                                    |
+|----------------------------|---------------|--------------------------------------------------------------------------|
+| Sand level                 | Sensor        | Percentage                                                               |
+| Status                     | Sensor        | Idle, Cleaning, Cleaning interrupted, Restoring, Leveling or Cat appears |
+| Visits today               | Sensor        | Visits by any cat since midnight                                         |
+| Last visit                 | Sensor        | When a cat last used the box                                             |
+| Needs cleaning             | Binary sensor | On when the box asks for a cleaning, off again once a cleaning runs      |
+| Waste bucket full          | Binary sensor | On when the waste bucket needs emptying                                  |
+| Clean now                  | Button        | Starts a cleaning cycle                                                  |
+| Level now                  | Button        | Starts a leveling cycle                                                  |
+| Auto clean                 | Switch        | Configuration                                                            |
+| Auto clean mode            | Select        | Configuration. Smart or Cycle, see Automatic cleaning below              |
+| Delay after the cat leaves | Number        | Configuration. Smart mode only, from 1 to 60 minutes                     |
+| Interval between cleanings | Number        | Configuration. Cycle mode only, from 1 to 24 hours                       |
+| Auto level                 | Switch        | Configuration                                                            |
+| Silent mode                | Switch        | Configuration                                                            |
+| Child lock                 | Switch        | Configuration                                                            |
+| Sand calibration           | Number        | Configuration. Tells the box how full the sand is, from 1 to 100 %       |
+| Activity                   | Event         | Each visit, cleaning and leveling, see Events below                      |
 
 The firmware and hardware versions are shown on the litter box's device page.
+
+### Automatic cleaning
+
+Auto clean turns the automatic cleaning on or off, and Auto clean mode chooses
+when it runs:
+
+| Mode  | Cleans                                | Setting                    | Range                | Starts at |
+|-------|---------------------------------------|----------------------------|----------------------|-----------|
+| Smart | Some time after a cat leaves the box  | Delay after the cat leaves | from 1 to 60 minutes | 5 minutes |
+| Cycle | At a fixed interval                   | Interval between cleanings | from 1 to 24 hours   | 1 hour    |
+
+The setting of the other mode is unavailable. The litter box keeps a single
+value, so changing the mode starts it at the value in the table. A delay of more
+than 5 minutes gives the litter time to clump, and 8 to 10 minutes suit a cat with
+soft stools.
 
 ### Each cat
 

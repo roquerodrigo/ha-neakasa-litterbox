@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING
 from homeassistant.const import Platform
 
 from ..entities import NeakasaEntityAdder
+from .auto_clean_delay import NeakasaAutoCleanDelayNumber
+from .auto_clean_interval import NeakasaAutoCleanIntervalNumber
 from .calibrate_sand import NeakasaCalibrateSandNumber
 from .cat_profile_weight import NeakasaCatProfileWeightNumber
 
@@ -27,6 +29,10 @@ async def async_setup_entry(
         entry,
         Platform.NUMBER,
         async_add_entities,
-        device_entities=(NeakasaCalibrateSandNumber,),
+        device_entities=(
+            NeakasaAutoCleanDelayNumber,
+            NeakasaAutoCleanIntervalNumber,
+            NeakasaCalibrateSandNumber,
+        ),
         cat_entities=(NeakasaCatProfileWeightNumber,),
     ).async_start()

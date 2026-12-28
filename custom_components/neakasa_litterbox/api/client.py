@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
     from neakasa_litterbox_sdk import (
         Cat,
+        CleaningMode,
         Device,
         DeviceStatus,
         LoginResult,
@@ -79,6 +80,7 @@ class NeakasaApiClient:
         except KeyError as exception:
             msg = f"Unknown Neakasa region: {region}"
             raise NeakasaApiClientError(msg) from exception
+
         self._client = NeakasaClient(
             email=username,
             password=password,
@@ -95,6 +97,7 @@ class NeakasaApiClient:
     def has_session(self) -> bool:
         """Whether there is a session to send requests with, valid or not."""
         session = self._client.login_result
+
         return session is not None and bool(session.iot_token)
 
     @property
@@ -112,6 +115,7 @@ class NeakasaApiClient:
             self._raise_if_refused()
             if cached is None or not cached.iot_token:
                 self._sign_in_attempts += 1
+
             try:
                 with self._reporting_session():
                     await self._client.login(cached=cached)
@@ -123,6 +127,7 @@ class NeakasaApiClient:
                     raise NeakasaApiClientAuthenticationError(
                         self._refusal
                     ) from exception
+
                 raise NeakasaApiClientSignInFailedError(str(exception)) from exception
             except (NeakasaError, ValueError) as exception:
                 raise _translated(exception) from exception
@@ -137,6 +142,7 @@ class NeakasaApiClient:
         session = self._client.login_result
         if self.has_session or session is self._completed_session:
             session = None
+
         self._completed_session = session
         await self.async_login(cached=session)
 
@@ -160,6 +166,7 @@ class NeakasaApiClient:
         except (NeakasaError, ValueError) as exception:
             if not _failed_to_renew(exception):
                 raise _translated(exception) from exception
+
             self._sign_in_attempts += 1
             if (
                 isinstance(exception, AuthenticationError)
@@ -167,6 +174,7 @@ class NeakasaApiClient:
             ):
                 self._refusal = str(exception)
                 raise NeakasaApiClientAuthenticationError(self._refusal) from exception
+
             raise NeakasaApiClientSignInFailedError(str(exception)) from exception
         finally:
             if self._user_token != user_token:
@@ -188,6 +196,7 @@ class NeakasaApiClient:
     def _user_token(self) -> str | None:
         """What changes with every sign-in, unlike the token of the gateway."""
         session = self._client.login_result
+
         return None if session is None else session.user_token
 
     async def async_close(self) -> None:
@@ -199,6 +208,7 @@ class NeakasaApiClient:
         """Return every litter box bound to the authenticated account."""
         async with self._requesting_gateway():
             devices = await self._client.list_devices()
+
         return [
             device
             for device in devices
@@ -270,6 +280,13 @@ class NeakasaApiClient:
         async with self._requesting_gateway():
             await self._client.set_auto_clean(device_name, enabled)
 
+    async def async_set_cleaning_schedule(
+        self, device_name: str, mode: CleaningMode, interval: int
+    ) -> None:
+        """Choose when the box cleans on its own, in the unit of the mode."""
+        async with self._requesting_gateway():
+            await self._client.set_cleaning_schedule(device_name, mode, interval)
+
     async def async_set_auto_level(self, device_name: str, *, enabled: bool) -> None:
         """Enable or disable automatic levelling."""
         async with self._requesting_gateway():
@@ -308,7 +325,9 @@ def _failed_to_renew(exception: Exception) -> bool:
     while context is not None:
         if isinstance(context, SessionExpiredError):
             return True
+
         context = context.__context__
+
     return False
 
 
@@ -317,10 +336,14 @@ def _translated(exception: NeakasaError | ValueError) -> NeakasaApiClientError:
     message = str(exception)
     if isinstance(exception, AuthenticationError):
         return NeakasaApiClientSessionRejectedError(message)
+
     if isinstance(exception, (TransportError, GatewayTimeoutError)):
         return NeakasaApiClientCommunicationError(message)
+
     if isinstance(exception, ApiError) and exception.code == _DEVICE_BUSY_CODE:
         return NeakasaApiClientDeviceBusyError(message)
+
     if isinstance(exception, ValueError):
         return NeakasaApiClientError(f"Failed to read the answer: {message}")
+
     return NeakasaApiClientError(message)

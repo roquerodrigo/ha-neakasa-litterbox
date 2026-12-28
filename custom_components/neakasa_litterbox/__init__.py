@@ -46,6 +46,7 @@ PLATFORMS: tuple[Platform, ...] = (
     Platform.EVENT,
     Platform.IMAGE,
     Platform.NUMBER,
+    Platform.SELECT,
     Platform.SENSOR,
     Platform.SWITCH,
 )
@@ -56,6 +57,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:  # noqa: ARG001 -- part of the signature Home Assistant calls
     """Register the service actions, which outlive any single config entry."""
     async_register_set_cat_weight(hass)
+
     return True
 
 
@@ -104,7 +106,9 @@ async def async_setup_entry(
             exception.retry_after = async_pause_after_sign_in(
                 hass, entry.entry_id, scan_interval
             )
+
         raise
+
     async_forget_failed_sign_ins(hass, entry.entry_id)
     entry.runtime_data = NeakasaData(
         client=client,
@@ -121,6 +125,7 @@ async def async_setup_entry(
     entry.async_on_unload(activity_record_tracker.async_save)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
     return True
 
 
@@ -181,7 +186,9 @@ async def async_remove_config_entry_device(
     """
     if entry.state is not ConfigEntryState.LOADED:
         return True
+
     live = live_identifiers(entry.runtime_data.coordinator.data)
+
     return not any(
         identifier in live
         for domain, identifier in device_entry.identifiers
