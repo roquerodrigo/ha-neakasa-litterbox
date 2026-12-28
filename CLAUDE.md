@@ -92,7 +92,7 @@ It receives a coroutine that already exists, so anything that can refuse the cal
 
 ### Cat devices
 
-Each cat is a `ChildDeviceInfo` of its litter box, which is what the devices page nests under the parent. A child device needs its parent registered first, and platforms are forwarded concurrently, so `NeakasaCatEntity.device_info` creates the litter box device when none of its entities got to it yet. Home Assistant converts a cat registered as a full device by an earlier version and keeps its id, so entities, names and areas carry over.
+Each cat is a `ChildDeviceInfo` of its litter box, which is what the devices page nests under the parent. A child device needs its parent registered first, and platforms are forwarded concurrently, so `NeakasaCatEntity.device_info` creates the litter box device when none of its entities got to it yet. Both base entities describe it with `litter_box_device_info`: a litter box registered without its name takes the title of the entry, the email of the account, and passes it on to the entity ids. Home Assistant converts a cat registered as a full device by an earlier version and keeps its id, so entities, names and areas carry over.
 
 `NeakasaStaleCatRemover` removes the device of a cat, and with it its entities, once a litter box left it out of more than `STALE_CAT_POLLS` polls in a row, which is an hour at the shortest interval. A failed poll does not count and a restart starts again, so neither removes anything. Cats of a litter box missing from the payload stay: the user deletes the box through `async_remove_config_entry_device`, which takes its children along. `NeakasaEntityAdder` asks the entity registry when a cat or a box returns, so one that lost its device gets all of its entities back.
 

@@ -2,14 +2,16 @@
 
 from typing import TYPE_CHECKING
 
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from ..const import ATTRIBUTION, DOMAIN, MANUFACTURER
+from ..const import ATTRIBUTION
 from ..coordinators import NeakasaLitterBoxCoordinator, async_run_command
+from ..devices import litter_box_device_info
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Mapping
+
+    from homeassistant.helpers.device_registry import DeviceInfo
 
     from ..models import NeakasaDeviceSnapshot, StatusValue
 
@@ -49,18 +51,7 @@ class NeakasaDeviceEntity(CoordinatorEntity[NeakasaLitterBoxCoordinator]):
     @property
     def device_info(self) -> DeviceInfo:
         """Return the device of the litter box."""
-        identifiers = {(DOMAIN, self._iot_id)}
-        snapshot = self.snapshot
-        if snapshot is None:
-            return DeviceInfo(identifiers=identifiers)
-        return DeviceInfo(
-            identifiers=identifiers,
-            name=snapshot.device.product_name,
-            manufacturer=MANUFACTURER,
-            model=snapshot.device.product_name,
-            sw_version=snapshot.device.firmware_version,
-            hw_version=snapshot.device.hardware_version,
-        )
+        return litter_box_device_info(self._iot_id, self.snapshot)
 
     async def async_change_status(
         self, command: Awaitable[None], changes: Mapping[str, StatusValue]

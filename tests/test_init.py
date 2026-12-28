@@ -1,6 +1,7 @@
 from datetime import timedelta
 from importlib import import_module
 from itertools import pairwise
+from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
@@ -50,6 +51,7 @@ def _cat_device(hass, entry, identifier=CAT_IDENTIFIER):
 
 async def test_setup_signs_in_once_and_polls_once(hass, config_entry, cloud):
     await hass.config_entries.async_setup(config_entry.entry_id)
+
     await hass.async_block_till_done()
 
     assert config_entry.state is ConfigEntryState.LOADED
@@ -61,6 +63,7 @@ async def test_setup_signs_in_once_and_polls_once(hass, config_entry, cloud):
 
 async def test_a_reload_resumes_the_session(hass, loaded_entry, cloud):
     await hass.config_entries.async_reload(loaded_entry.entry_id)
+
     await hass.async_block_till_done()
 
     assert loaded_entry.state is ConfigEntryState.LOADED
@@ -87,6 +90,7 @@ async def test_removing_the_entry_deletes_the_session(hass, hass_storage, loaded
     assert key in hass_storage
 
     await hass.config_entries.async_remove(loaded_entry.entry_id)
+
     await hass.async_block_till_done()
 
     assert key not in hass_storage
@@ -132,6 +136,7 @@ async def test_setup_starts_reauth_when_the_password_is_wrong(
 ):
     cloud.password = "changed"
     await hass.config_entries.async_setup(config_entry.entry_id)
+
     await hass.async_block_till_done()
 
     assert config_entry.state is ConfigEntryState.SETUP_ERROR
@@ -161,6 +166,27 @@ async def test_a_cat_is_nested_under_its_litter_box(hass, loaded_entry):
 
     assert litter_box.name == "Neakasa M1"
     assert cat_device.parent_device_id == litter_box.id
+
+
+async def test_a_cat_that_registers_its_litter_box_first_names_it(
+    hass, config_entry, cloud
+):
+    """The platforms load in any order, and the photo is the only entity of its own."""
+    with patch(f"custom_components.{DOMAIN}.PLATFORMS", (Platform.IMAGE,)):
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        litter_box = _litter_box_device(hass, config_entry)
+        assert (
+            litter_box.name,
+            litter_box.manufacturer,
+            litter_box.model,
+            litter_box.sw_version,
+            litter_box.hw_version,
+        ) == ("Neakasa M1", "Neakasa", "Neakasa M1", "1.2.3", "1.0")
+        assert hass.states.async_entity_ids() == ["image.neakasa_m1_whiskers_photo"]
+
+        await hass.config_entries.async_unload(config_entry.entry_id)
 
 
 async def test_a_cat_registered_as_a_full_device_keeps_its_customizations(
@@ -206,6 +232,7 @@ async def test_a_new_litter_box_appears_without_a_reload(
 
     litter_box = _litter_box_device(hass, loaded_entry, "iot-id-2")
     new_cat = _cat_device(hass, loaded_entry, (DOMAIN, "iot-id-2-cat-43"))
+
     assert new_cat.parent_device_id == litter_box.id
     assert len(hass.states.async_all()) == 2 * before
 
@@ -299,6 +326,7 @@ async def test_a_setup_that_signed_in_waits_longer_each_time(
         config_entry, data=CREDENTIALS | {"region": "eu"}
     )
     cloud.counted()
+
     assert (await _pauses(hass, config_entry, pass_time, cloud, 12))[-1] in (10, 11)
 
 

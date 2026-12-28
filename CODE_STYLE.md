@@ -47,7 +47,7 @@ PR that satisfies (or removes) a rule.
   | `api/` | `client.py`, over the SDK, and `exceptions/` |
   | `cats/` | the units of weight and how the weight of a profile is saved |
   | `coordinators/` | the coordinator, `command.py`, which every entity and action sends its commands through, and `setup_retry.py`, the pause after a setup that signed in and failed |
-  | `devices/` | the identifiers of the devices and the removal of the ones of deleted cats |
+  | `devices/` | the registry entry of a litter box, the identifiers of the devices and the removal of the ones of deleted cats |
   | `entities/` | the base entities and `entity_adder.py`, which every platform uses |
   | `flows/` | the options flow and the form schema of the credentials |
   | `models/` | the data types, grouped by subject (`config/`, `diagnostics/`, `litter_box/`) |
