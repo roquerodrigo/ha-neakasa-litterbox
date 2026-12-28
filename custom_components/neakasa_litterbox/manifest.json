@@ -16,7 +16,7 @@
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/roquerodrigo/ha-neakasa-litterbox/issues",
   "requirements": [
-    "neakasa-litterbox-sdk==0.2.5"
+    "neakasa-litterbox-sdk==0.2.6"
   ],
   "version": "2.0.0"
 }
