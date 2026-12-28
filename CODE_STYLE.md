@@ -285,7 +285,7 @@ the [Home Assistant Marketplace](https://contributors.home-assistant.io/marketpl
 - `integration_type` is `hub`: an entry is an account, which brings several litter
   boxes.
 - `loggers` is left out on purpose. It would add the SDK to **Enable debug
-  logging**, and at that level the SDK 0.2.5 logs the answers of the cloud whole,
+  logging**, and at that level the SDK logs the answers of the cloud whole,
   the session included, while people attach that log to public issues.
 - `hacs.json` at the repo root pins the minimum HA core via the
   `homeassistant` key, always the latest release (see `CLAUDE.md`).

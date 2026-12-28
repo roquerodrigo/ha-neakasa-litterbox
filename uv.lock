@@ -1138,7 +1138,7 @@ lint = [
 [package.metadata.requires-dev]
 dev = [
     { name = "homeassistant", specifier = "==2026.12.3" },
-    { name = "neakasa-litterbox-sdk", specifier = "==0.2.5" },
+    { name = "neakasa-litterbox-sdk", specifier = "==0.2.6" },
     { name = "pre-commit", specifier = "==4.7.0" },
     { name = "pytest-cov", specifier = "==7.1.0" },
     { name = "pytest-homeassistant", extras = ["bluetooth"], specifier = "==2026.12.3" },
@@ -1783,16 +1783,16 @@ wheels = [
 
 [[package]]
 name = "neakasa-litterbox-sdk"
-version = "0.2.5"
+version = "0.2.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "aiomqtt" },
     { name = "cryptography" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ba/55/7aebab203161da64e8099f66db1ce617fa42a2f3aa9f31e0e847759cc5c1/neakasa_litterbox_sdk-0.2.5.tar.gz", hash = "sha256:db0700eabc01bd2ae6b2718cea2b0e6911976047679705583f580651db322b9c", size = 147041, upload-time = "2026-11-26T19:08:56.24Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/55/06/6f7bc9ff510bd4594fb772dabcbca2add1b4a7a5b8c939757db74158ff79/neakasa_litterbox_sdk-0.2.6.tar.gz", hash = "sha256:464131565caebded45b93aa873b74ce15bd3bb28d0bd00b81f8b952b5d9ce967", size = 150111, upload-time = "2026-12-28T00:51:54.301Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/af/38/3f6d3495af0ca3f2e55ff71935c78d884183e2b7fd5eab299cbfc5426d78/neakasa_litterbox_sdk-0.2.5-py3-none-any.whl", hash = "sha256:2173ba53f1b26209672f24ccaf671c47bb9041ce0405e70ccd491d315a30d293", size = 69322, upload-time = "2026-11-26T19:08:55.054Z" },
+    { url = "https://files.pythonhosted.org/packages/84/d3/2f07514f125bc62debca0104b3ee597f9378428dd1b78c97759b4a68d92d/neakasa_litterbox_sdk-0.2.6-py3-none-any.whl", hash = "sha256:35e75740d2ca9f2bf14db865a9a47ad56bf824f97a182dd0bc2f1f8b8eae3333", size = 71973, upload-time = "2026-12-28T00:51:53.374Z" },
 ]
 
 [[package]]

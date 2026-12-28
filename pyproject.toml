@@ -15,7 +15,7 @@ package = false
 [dependency-groups]
 dev = [
     "homeassistant==2026.12.3",
-    "neakasa-litterbox-sdk==0.2.5",
+    "neakasa-litterbox-sdk==0.2.6",
     "pre-commit==4.7.0",
     "pytest-cov==7.1.0",
     "pytest-homeassistant[bluetooth]==2026.12.3",
